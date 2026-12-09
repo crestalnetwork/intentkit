@@ -59,4 +59,16 @@ MCP_SERVERS: dict[str, McpServerDef] = {
         web3=True,
         icon="/tools/mcp_coingecko/coingecko.svg",
     ),
+    "mcp_floo": McpServerDef(
+        name="mcp_floo",
+        display_name="Floo",
+        description="Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP",
+        url="https://api.getfloo.com/mcp",
+        transport="streamable_http",
+        api_key_config_attr="floo_api_key",
+        api_key_header="Authorization",
+        api_key_prefix="Bearer",
+        tags=["Development", "Hosting"],
+        icon="/tools/mcp_floo/floo.svg",
+    ),
 }

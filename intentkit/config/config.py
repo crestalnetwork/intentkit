@@ -255,6 +255,7 @@ class Config:
         self.cryptocompare_api_key: str | None = self.load("CRYPTOCOMPARE_API_KEY")
         self.venice_api_key: str | None = self.load("VENICE_API_KEY")
         self.coingecko_api_key: str | None = self.load("COINGECKO_API_KEY")
+        self.floo_api_key: str | None = self.load("FLOO_KEY")
         self.opensea_api_key: str | None = self.load("OPENSEA_API_KEY")
         # Composio — team links (external app accounts + hosted MCP tools).
         # The feature is disabled entirely when the API key is unset.
