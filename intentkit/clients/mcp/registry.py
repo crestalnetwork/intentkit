@@ -59,4 +59,18 @@ MCP_SERVERS: dict[str, McpServerDef] = {
         web3=True,
         icon="/tools/mcp_coingecko/coingecko.svg",
     ),
+    "mcp_recta": McpServerDef(
+        name="mcp_recta",
+        display_name="Recta Preflight",
+        description=(
+            "Free check before a cross-chain USDC/USDT transfer: estimated cost and arrival of the "
+            "route you would use (LI.FI by default) and whether a cheaper route exists, with the "
+            "proven saving. No API key, no wallet needed."
+        ),
+        url="https://api.recta.build/preflight/mcp",
+        transport="streamable_http",
+        tags=["DeFi", "Crypto"],
+        web3=True,
+        icon="/tools/mcp_recta/recta.png",
+    ),
 }
