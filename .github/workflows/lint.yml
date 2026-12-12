@@ -30,13 +30,20 @@ jobs:
       INTENTKIT_TEST_REDIS: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
+      # The Go build cache and race-enabled test binaries can exhaust the
+      # smaller hosted runners. This job never builds Android applications.
+      - name: Reserve space for Go tests
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf -- /usr/local/lib/android/sdk
+          df -h .
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
       - run: test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      - run: go test -race -count=1 -ldflags="-s -w" ./...
       - run: CGO_ENABLED=0 go build -trimpath ./cmd/intentkit
       - run: |
           docker compose --env-file .env.example config -q
