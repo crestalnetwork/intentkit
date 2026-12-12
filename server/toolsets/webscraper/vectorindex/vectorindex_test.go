@@ -94,6 +94,21 @@ func sources(hits []vectorindex.Chunk) []string {
 	return out
 }
 
+func TestEmptySearchReleasesScope(t *testing.T) {
+	ctx := dbContext(t)
+	// Each subtest restores the endpoint immediately on return. A lingering
+	// embedding worker would race with cleanup under go test -race.
+	for i := range 8 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			indextest.Fake(t, "k")
+			hits, found, err := vectorindex.Search(ctx, "empty", 1)
+			require.NoError(t, err)
+			assert.False(t, found)
+			assert.Empty(t, hits)
+		})
+	}
+}
+
 func TestIndexLifecycle(t *testing.T) {
 	ctx := dbContext(t)
 	fake := indextest.Fake(t, "k")

@@ -273,6 +273,10 @@ func Search(ctx context.Context, query string, k int) (hits []Chunk, found bool,
 	}()
 	s, err := load(ctx, db, agentID)
 	if err != nil || len(s.Chunks) == 0 {
+		// Join the speculative request before releasing the caller's scope.
+		// Cancellation alone can leave it accessing an already closed client.
+		cancel()
+		<-done
 		return nil, false, err
 	}
 	e := <-done
