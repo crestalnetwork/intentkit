@@ -222,7 +222,7 @@ export const metadataApi = {
 
 /**
  * Chat API functions for local single-user mode
- * Based on app/local/chat.py endpoints:
+ * Routes are registered in server/api/local.go.
  * - GET /agents/{aid}/chats - List chat threads
  * - POST /agents/{aid}/chats - Create new chat thread
  * - PATCH /agents/{aid}/chats/{chat_id} - Update chat summary
@@ -470,7 +470,7 @@ export function agentChatSession(agentId: string): ChatSessionApi {
 
 /**
  * Lead Chat API functions
- * Based on app/local/lead.py endpoints:
+ * Routes are registered in server/api/local.go.
  * - GET /lead/chats - List lead chat threads
  * - POST /lead/chats - Create new lead chat thread
  * - PATCH /lead/chats/{chat_id} - Update chat summary
@@ -1193,7 +1193,7 @@ export interface AutonomousExecutionsResponse {
 
 /**
  * Autonomous API functions
- * Based on app/local/autonomous.py — tasks belong to the team.
+ * Tasks belong to the team.
  */
 export const autonomousApi = {
   /**

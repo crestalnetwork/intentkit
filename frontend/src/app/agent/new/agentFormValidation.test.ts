@@ -4,13 +4,7 @@ import { cleanAgentPayload } from "./formUtils";
 import type { ToolCatalog } from "@/lib/toolCatalog";
 
 /**
- * The form's constraints are a hand-written mirror of `AgentUpdate` in
- * intentkit/models/agent/user_input.py. Nothing enforces that at build time, so
- * these cases pin the ones that are easy to get subtly wrong.
- *
- * The heading cases are the same table as
- * tests/models/test_agent_system_prompt.py::TestHeadingRuleCases, which asserts
- * them against the server validator. Keep the two in step.
+ * Keep the form and heading rules in sync with server/agents/agents.go.
  */
 
 describe("system_prompt heading rule", () => {

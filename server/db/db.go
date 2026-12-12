@@ -1,11 +1,9 @@
 // Package db opens the PostgreSQL connection pool and applies schema
 // migrations.
 //
-// Migrations are goose migrations embedded in the binary. The first one is
-// the baseline: on an empty database it creates the schema the Python
-// implementation left at Alembic head; on a database the Python service
-// already manages it only verifies the Alembic revision. Every later change
-// is a plain SQL migration under migrations/.
+// Goose runs the embedded baseline on empty databases and adopts supported
+// existing schemas. The v2.42 bridge completes the baseline in the same
+// transaction. Later changes live under migrations/.
 package db
 
 import (
@@ -36,7 +34,7 @@ var baselineSQL string
 //go:embed upgrade_242.sql
 var upgrade242 string
 
-// alembicHead is the last Python schema revision the baseline matches.
+// alembicHead is the revision represented by baseline.sql.
 const alembicHead = "d4a8c1e6b2f9"
 
 // Some installations already removed the obsolete agent fee fields.
@@ -120,8 +118,7 @@ func Migrate(ctx context.Context, gdb *gorm.DB) error {
 	return nil
 }
 
-// baselineUp creates the baseline schema on an empty database, or checks
-// that a database managed by the Python service is at the matching revision.
+// baselineUp initializes or adopts a supported database.
 func baselineUp(ctx context.Context, sqlDB *sql.Tx) error {
 	var agents sql.NullString
 	if err := sqlDB.QueryRowContext(ctx, "SELECT to_regclass('public.agents')::text").Scan(&agents); err != nil {

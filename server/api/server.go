@@ -1,13 +1,10 @@
 // Package api serves the HTTP API.
 //
-// Two route sets exist, as in the Python service: the local API (no auth,
-// everything acts as the built-in "system" user and team; used by the open
-// source frontend) and the team API (Supabase JWT; used by the hosted team
-// app). Both share the metadata and public routes.
+// Local routes use the built-in system identity. Team routes authenticate
+// with Supabase JWTs. Both modes share the metadata and public routes.
 //
-// Responses keep the Python JSON shapes. Errors are {"error": key, "msg":
-// message}; streaming endpoints use server-sent events with one complete
-// chat message per event.
+// Errors use {"error": key, "msg": message}. Streaming endpoints send one
+// complete chat message per server-sent event.
 package api
 
 import (

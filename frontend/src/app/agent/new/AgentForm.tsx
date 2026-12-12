@@ -38,8 +38,7 @@ import {
  * catalog (`/metadata/tools`), plus the team's skills (`/skills`) for the
  * skills picker.
  *
- * Constraints below mirror `AgentUpdate` in intentkit/models/agent/user_input.py.
- * The server is authoritative; these exist to fail fast in the UI.
+ * Mirror the validation in server/agents/agents.go for immediate feedback.
  */
 
 export interface AgentFormValues {
@@ -93,8 +92,7 @@ const REASONING_EFFORTS = [
 ] as const;
 
 // Level 1 (and, for sub-agent prompts, level 2) headings are reserved for our
-// own prompt assembly. Direct ports of _LEVEL1_HEADING / _LEVEL1_LEVEL2_HEADING
-// in intentkit/models/agent/user_input.py -- keep them literally identical. A
+// own prompt assembly. Keep these in sync with server/agents/agents.go. A
 // bare "#" with no trailing space is a legal line, which is why the space is
 // part of the pattern.
 const LEVEL1_HEADING = /^# /m;
