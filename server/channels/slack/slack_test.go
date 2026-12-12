@@ -247,6 +247,9 @@ func TestFilesInAndOut(t *testing.T) {
 		"channel": "D1", "ts": "2.1", "files": []any{map[string]any{"name": "a.png", "mimetype": "image/png",
 			"filetype": "png", "size": len(png), "url_private_download": f.api.srv.URL + "/private/F9"}}}))
 	require.Eventually(t, func() bool { return len(f.Lead.Inputs()) == 1 }, 10*time.Second, 20*time.Millisecond)
+	// The lead records its input before sending the reply. Finish that
+	// exchange before changing Slack's response to subsequent messages.
+	f.s.queue.Wait()
 	in := f.Lead.Inputs()[0]
 	assert.Equal(t, channels.ImageNote, in.Message)
 	require.Len(t, in.Attachments, 1)
@@ -271,10 +274,14 @@ func TestFilesInAndOut(t *testing.T) {
 	f.api.mu.Lock()
 	f.api.noBlocks = true
 	f.api.mu.Unlock()
+	before := len(f.api.find("chat.postMessage"))
 	require.NoError(t, out.SendText(ctx, "**bold**"))
 	require.NoError(t, out.SendImage(ctx, f.api.srv.URL+"/gone.png", "look"))
-	posts := f.api.find("chat.postMessage")
-	assert.Nil(t, posts[len(posts)-2].body["blocks"])
+	posts := f.api.find("chat.postMessage")[before:]
+	require.Len(t, posts, 3)
+	assert.NotNil(t, posts[0].body["blocks"])
+	assert.Equal(t, "**bold**", posts[1].body["text"])
+	assert.Nil(t, posts[1].body["blocks"])
 	assert.Equal(t, "look\n"+f.api.srv.URL+"/gone.png", posts[len(posts)-1].body["text"])
 
 	_, err := (&client{token: "x", http: http.DefaultClient, files: "slack.com"}).download(ctx, "https://evil.example/f", 1)
