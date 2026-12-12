@@ -9,24 +9,28 @@ GENERATED="/tmp/Caddyfile"
   echo "${APP_DOMAIN} {"
   echo "	tls ${TLS_EMAIL}"
 
-  # Add basicauth block if credentials are provided
-  if [ -n "$BASIC_AUTH_USER" ] && [ -n "$BASIC_AUTH_PASSWORD" ]; then
-    HASH=$(caddy hash-password --plaintext "$BASIC_AUTH_PASSWORD")
-    echo "	basic_auth * {"
-    # Use printf to avoid shell interpretation of $ in bcrypt hash
-    printf '		%s %s\n' "$BASIC_AUTH_USER" "$HASH"
-    echo "	}"
-  fi
+  # Terminate Basic Auth at the gateway. RustFS expects S3 authorization.
+  HASH=$(caddy hash-password --plaintext "$BASIC_AUTH_PASSWORD")
+  echo "	basic_auth * {"
+  # Use printf to avoid shell interpretation of $ in bcrypt hash
+  printf '		%s %s\n' "$BASIC_AUTH_USER" "$HASH"
+  echo "	}"
 
   cat <<'ROUTES'
 	handle_path /api/* {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			header_up -Authorization
+		}
 	}
 	handle /static/* {
-		reverse_proxy rustfs:9000
+		reverse_proxy rustfs:9000 {
+			header_up -Authorization
+		}
 	}
 	handle {
-		reverse_proxy frontend:3000
+		reverse_proxy frontend:3000 {
+			header_up -Authorization
+		}
 	}
 }
 ROUTES

@@ -5,6 +5,10 @@
 - Export logs, traces and metrics through OpenTelemetry, with optional Logfire integration and content capture off by default.
 - Tool selections survive upgrades. Existing conversations and agent settings are migrated during setup.
 
+### Single-user deployment
+
+Download `intentkit-compose-4.0.0.tar.gz` from the release assets. It includes the corrected gateway configuration for authenticated attachments and pins both application images to 4.0.0. If you used the original tag, replace `caddy-entrypoint.sh` and recreate Caddy. Keep your existing `.env` and project name.
+
 ### Breaking changes
 
 Use the `intentkit-server` image. The pip distribution, separate workers, legacy channel images, internal core API and Langfuse settings are retired. Legacy Casino, HTTP, GitHub and XMTP integrations are unavailable. Review tool availability before upgrading. The server no longer charges agent service fees.
