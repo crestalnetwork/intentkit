@@ -1,0 +1,137 @@
+package tracing
+
+import (
+	"context"
+	"errors"
+	"go.opentelemetry.io/otel/codes"
+
+	"testing"
+
+	"github.com/shopspring/decimal"
+
+	"charm.land/fantasy"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/crestalnetwork/intentkit/server/internal/fakellm"
+	"github.com/crestalnetwork/intentkit/server/llm"
+)
+
+func record(t *testing.T) func() []sdktrace.ReadOnlySpan {
+	t.Helper()
+	rec := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+	enabled.Store(true)
+	t.Cleanup(func() { enabled.Store(false); capture.Store(false) })
+	return rec.Ended
+}
+
+func attrs(s sdktrace.ReadOnlySpan) map[attribute.Key]attribute.Value {
+	m := map[attribute.Key]attribute.Value{}
+	for _, kv := range s.Attributes() {
+		m[kv.Key] = kv.Value
+	}
+	return m
+}
+
+func TestDisabledIsPassThrough(t *testing.T) {
+	enabled.Store(false)
+	ctx, span := StartRun(context.Background(), Run{Name: "x"})
+	assert.Nil(t, span)
+	span.End("out", nil) // nil-safe
+	fm := &fakellm.Model{Script: func(int, fantasy.Call) []fantasy.StreamPart { return fakellm.TextParts("hi") }}
+	lm := WrapModel(fm, &llm.ModelInfo{ID: "fake"})
+	stream, err := lm.Stream(ctx, fantasy.Call{})
+	require.NoError(t, err)
+	n := 0
+	for range stream {
+		n++
+	}
+	assert.Equal(t, 4, n)
+}
+
+func TestRunGenerationAndTool(t *testing.T) {
+	ended := record(t)
+	ctx, run := StartRun(context.Background(), Run{
+		Name: "Agent", SessionID: "a-c", UserID: "u", Tags: []string{"local", "web"}, Input: "hello", Root: true,
+		Metadata: map[string]string{"agent_id": "a"},
+	})
+	fm := &fakellm.Model{Script: func(int, fantasy.Call) []fantasy.StreamPart {
+		parts := fakellm.TextParts("answer")
+		parts[3].Usage = fantasy.Usage{InputTokens: 60, CacheReadTokens: 40, OutputTokens: 7}
+		return parts
+	}}
+	// Per-million prices: 60 fresh input, 40 cached, 7 output tokens.
+	cachedPrice := decimal.NewFromInt(500)
+	lm := WrapModel(fm, &llm.ModelInfo{ID: "fake", InputPrice: decimal.NewFromInt(1000),
+		CachedInputPrice: &cachedPrice, OutputPrice: decimal.NewFromInt(2000)})
+	stream, err := lm.Stream(ctx, fantasy.Call{Prompt: fantasy.Prompt{
+		fantasy.NewSystemMessage("sys"),
+		{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{
+			fantasy.TextPart{Text: "look"}, fantasy.FilePart{MediaType: "image/png", Data: make([]byte, 1000)},
+		}},
+	}})
+	require.NoError(t, err)
+	for range stream {
+	}
+	_, end := StartTool(ctx, "echo", `{"m":1}`)
+	end("tool out", errors.New("bad"))
+	run.End("answer", nil)
+
+	spans := ended()
+	require.Len(t, spans, 3)
+	gen, tool, root := attrs(spans[0]), attrs(spans[1]), attrs(spans[2])
+
+	assert.Equal(t, "chat", gen["gen_ai.operation.name"].AsString())
+	assert.EqualValues(t, 100, gen["gen_ai.usage.input_tokens"].AsInt64())
+	assert.EqualValues(t, 40, gen["gen_ai.usage.cache_read.input_tokens"].AsInt64())
+	assert.EqualValues(t, 7, gen["gen_ai.usage.output_tokens"].AsInt64())
+	assert.InDelta(t, 0.094, gen["operation.cost"].AsFloat64(), 0.000001)
+	assert.NotContains(t, gen, attribute.Key("intentkit.prompt"))
+	assert.NotContains(t, gen, attribute.Key("intentkit.response"))
+	assert.Equal(t, "echo", tool["gen_ai.tool.name"].AsString())
+	assert.Equal(t, codes.Error, spans[1].Status().Code)
+	for _, s := range []map[attribute.Key]attribute.Value{gen, tool, root} {
+		assert.Equal(t, []string{"local", "web"}, s["intentkit.tags"].AsStringSlice())
+		assert.Equal(t, "a", s["intentkit.agent_id"].AsString())
+		assert.Equal(t, "a-c", s["session.id"].AsString())
+		assert.Equal(t, "u", s["user.id"].AsString())
+	}
+	assert.InDelta(t, 0.4, root["intentkit.cache_hit_rate"].AsFloat64(), 0.000001)
+	assert.Equal(t, spans[2].SpanContext().TraceID(), spans[0].SpanContext().TraceID(), "one trace per run")
+	assert.EqualValues(t, 100, run.info.input.Load())
+	assert.EqualValues(t, 40, run.info.cached.Load())
+}
+
+func TestSubAgentRunInheritsTrace(t *testing.T) {
+	ended := record(t)
+	ctx, lead := StartRun(context.Background(), Run{
+		Name: "Lead", SessionID: "l-c", UserID: "u", Tags: []string{"web"}, Root: true,
+		Metadata: map[string]string{"agent_id": "lead"},
+	})
+	toolCtx, endTool := StartTool(ctx, "call_agent", "{}")
+	subCtx, sub := StartRun(toolCtx, Run{
+		Name: "Helper", SessionID: "h-c", Tags: []string{"subagent"},
+		Metadata: map[string]string{"agent_id": "helper"},
+	})
+	_, endInner := StartTool(subCtx, "echo", "{}")
+	endInner("ok", nil)
+	sub.End("done", nil)
+	endTool("done", nil)
+	lead.End("done", nil)
+
+	spans := ended()
+	require.Len(t, spans, 4)
+	inner, helper := attrs(spans[0]), attrs(spans[1])
+	for _, s := range []map[attribute.Key]attribute.Value{inner, helper} {
+		assert.Equal(t, "helper", s["intentkit.agent_id"].AsString())
+		assert.Equal(t, "h-c", s["session.id"].AsString())
+		assert.NotContains(t, s, attribute.Key("user.id"))
+	}
+	assert.Equal(t, spans[3].SpanContext().TraceID(), spans[0].SpanContext().TraceID())
+	assert.Equal(t, spans[2].SpanContext(), spans[1].Parent())
+}

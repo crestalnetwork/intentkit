@@ -10,6 +10,9 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { postApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { PageContainer } from "@/components/features/Page";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -43,6 +46,8 @@ export default function PostPage() {
 
   const [copied, setCopied] = useState(false);
 
+  useDocumentTitle(post?.title);
+
   const handleCopyMarkdown = useCallback(async () => {
     if (!post?.markdown) return;
     const text = `# ${post.title}\n\n${post.markdown}`;
@@ -66,13 +71,11 @@ export default function PostPage() {
 
   if (isLoading) {
     return (
-      <div className="container py-10 max-w-4xl">
-        <div className="animate-pulse space-y-4">
-          <div className="h-8 w-2/3 bg-muted rounded" />
-          <div className="h-4 w-1/3 bg-muted rounded" />
-          <div className="h-64 bg-muted rounded mt-8" />
-        </div>
-      </div>
+      <PageContainer className="space-y-4">
+        <Skeleton className="h-8 w-2/3" />
+        <Skeleton className="h-4 w-1/3" />
+        <Skeleton className="mt-8 h-64" />
+      </PageContainer>
     );
   }
 
@@ -91,7 +94,7 @@ export default function PostPage() {
   }
 
   return (
-    <div className="container py-10 max-w-[768px] mx-auto">
+    <PageContainer>
       <div className="mb-8 flex items-center justify-between">
         <Button
             variant="ghost"
@@ -161,6 +164,6 @@ export default function PostPage() {
           </div>
         </div>
       </article>
-    </div>
+    </PageContainer>
   );
 }

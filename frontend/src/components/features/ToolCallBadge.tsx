@@ -70,9 +70,9 @@ function TodoListBadge({
         {todos.map((todo, index) => (
           <li key={index} className="flex items-start gap-1.5">
             {todo.status === "completed" ? (
-              <CheckCircle2 className="h-3.5 w-3.5 mt-px shrink-0 text-green-600 dark:text-green-400" />
+              <CheckCircle2 className="h-3.5 w-3.5 mt-px shrink-0 text-success" />
             ) : todo.status === "in_progress" ? (
-              <CircleDotDashed className="h-3.5 w-3.5 mt-px shrink-0 text-blue-600 dark:text-blue-400" />
+              <CircleDotDashed className="h-3.5 w-3.5 mt-px shrink-0 text-info" />
             ) : (
               <Circle className="h-3.5 w-3.5 mt-px shrink-0 text-muted-foreground/50" />
             )}
@@ -145,10 +145,10 @@ export function ToolCallBadge({ toolCall }: ToolCallBadgeProps) {
           "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-all",
           "border cursor-pointer hover:shadow-xs",
           isLoading
-            ? "bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300"
+            ? "bg-info/10 border-info/30 text-info"
             : toolCall.success
-              ? "bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300"
-              : "bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300",
+              ? "bg-success/10 border-success/30 text-success"
+              : "bg-destructive/10 border-destructive/30 text-destructive",
         )}
       >
         {isLoading ? (
@@ -214,10 +214,10 @@ export function ToolCallBadge({ toolCall }: ToolCallBadgeProps) {
           {/* Error (if failed) */}
           {!toolCall.success && toolCall.error_message && (
             <div>
-              <div className="font-medium text-red-600 dark:text-red-400 mb-1">
+              <div className="font-medium text-destructive mb-1">
                 Error:
               </div>
-              <pre className="bg-red-50 dark:bg-red-950/50 p-2 rounded overflow-x-auto text-[10px] leading-relaxed text-red-700 dark:text-red-300">
+              <pre className="bg-destructive/10 p-2 rounded overflow-x-auto text-[10px] leading-relaxed text-destructive">
                 {toolCall.error_message}
               </pre>
             </div>

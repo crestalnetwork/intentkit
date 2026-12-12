@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { linkApi, type LinkAppInfo, type TeamLink } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 
 const APP_ICONS: Record<string, LucideIcon> = {
   gmail: Mail,
@@ -276,13 +277,11 @@ export default function LinksPage() {
   }, [data, search, category]);
 
   return (
-    <div className="container py-10 max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Links</h1>
-        <p className="text-muted-foreground mt-2">
-          Link external app accounts so the lead agent can act through them.
-        </p>
-      </div>
+    <PageContainer width="wide" className="space-y-6">
+      <PageHeader
+        title="Links"
+        description="Link external app accounts so the lead agent can act through them."
+      />
 
       {isError ? (
         <Card>
@@ -363,6 +362,6 @@ export default function LinksPage() {
           )}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

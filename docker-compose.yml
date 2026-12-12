@@ -13,7 +13,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
@@ -24,8 +24,8 @@ services:
   rustfs:
     image: rustfs/rustfs:latest
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       - RUSTFS_ACCESS_KEY=minioadmin
       - RUSTFS_SECRET_KEY=minioadmin
@@ -52,63 +52,10 @@ services:
       retries: 5
 
   api:
-    build:
-      context: .
-      args:
-        - RELEASE=${RELEASE:-latest}
-    volumes:
-      - ./.env:/app/.env
-      - ./intentkit:/app/intentkit
-      - ./app:/app/app
-      - ./public_agents:/app/public_agents
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rustfs:
-        condition: service_healthy
-    environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_CDN_URL=http://localhost:9000/static
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
+    build: ./server
     ports:
-      - "8000:8000"
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import requests; requests.get('http://localhost:8000/health').raise_for_status()",
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-    command: uvicorn app.api:app --host 0.0.0.0 --port 8000 --reload
-
-  autonomous:
-    build:
-      context: .
-      args:
-        - RELEASE=${RELEASE:-latest}
-    volumes:
-      - ./.env:/app/.env
-      - ./intentkit:/app/intentkit
-      - ./app:/app/app
-      - ./public_agents:/app/public_agents
+      - "127.0.0.1:8000:8000"
+    command: ["-mode", "local"]
     depends_on:
       db:
         condition: service_healthy
@@ -116,70 +63,33 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
-      api:
-        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_CDN_URL=http://localhost:9000/static
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
-      - INTERNAL_BASE_URL=http://api:8000
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: intentkit
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      AWS_S3_ENDPOINT_URL: http://rustfs:9000
+      AWS_S3_ACCESS_KEY_ID: minioadmin
+      AWS_S3_SECRET_ACCESS_KEY: minioadmin
+      AWS_S3_BUCKET: static
+      AWS_S3_REGION_NAME: us-east-1
+      AWS_S3_BOOTSTRAP: "true"
+      AWS_S3_CDN_URL: http://localhost:9000/static
+      APP_BASE_URL: http://localhost:3000
+      TELEGRAM_MODE: polling
     healthcheck:
-      test: ["CMD", "python", "scripts/check_heartbeat.py", "autonomous"]
-      interval: 60s
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      interval: 5s
       timeout: 5s
-      retries: 3
+      retries: 10
+      start_period: 15s
     restart: unless-stopped
-    command: python -m app.autonomous
-
-  scheduler:
-    build:
-      context: .
-      args:
-        - RELEASE=${RELEASE:-latest}
-    volumes:
-      - ./.env:/app/.env
-      - ./intentkit:/app/intentkit
-      - ./app:/app/app
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rustfs:
-        condition: service_healthy
-    environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_CDN_URL=http://localhost:9000/static
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
-    healthcheck:
-      test: ["CMD", "python", "scripts/check_heartbeat.py", "scheduler"]
-      interval: 60s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-    command: python -m app.scheduler
 
   frontend:
     build:
@@ -187,8 +97,6 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - ./frontend/src:/app/src
-      - ./frontend/public:/app/public
-      - ./frontend/tailwind.config.ts:/app/tailwind.config.ts
       - ./frontend/postcss.config.mjs:/app/postcss.config.mjs
       - ./frontend/next.config.ts:/app/next.config.ts
       - ./frontend/tsconfig.json:/app/tsconfig.json
@@ -203,74 +111,11 @@ services:
       - NODE_OPTIONS=--max-old-space-size=2048
       - WATCHPACK_POLLING=1000
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 10s
-    restart: unless-stopped
-
-  telegram:
-    build:
-      context: ./integrations
-      dockerfile: Dockerfile.dev
-      args:
-        SERVICE: telegram
-    volumes:
-      - ./integrations:/app
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    env_file:
-      - .env
-    environment:
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - INTERNAL_BASE_URL=http://api:8000
-      - TG_NEW_AGENT_POLL_INTERVAL=10
-    healthcheck:
-      test: ["CMD", "find", "/tmp/healthy", "-mmin", "-2"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-
-  wechat:
-    build:
-      context: ./integrations
-      dockerfile: Dockerfile.dev
-      args:
-        SERVICE: wechat
-    volumes:
-      - ./integrations:/app
-    depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    env_file:
-      - .env
-    environment:
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=intentkit
-      - INTERNAL_BASE_URL=http://api:8000
-      - WX_NEW_CHANNEL_POLL_INTERVAL=10
-    healthcheck:
-      test: ["CMD", "find", "/tmp/healthy", "-mmin", "-2"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
     restart: unless-stopped

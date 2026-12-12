@@ -1,79 +1,17 @@
-name: Build Docker Image and Deploy
-
+name: Publish images
 on:
   release:
-    types: [prereleased, released]
+    types: [published]
 
 jobs:
-  publish-package:
-    runs-on: ubuntu-latest
-    # Only publish to PyPI from the public upstream repo; the private fork's
-    # test releases are skipped (shown grey, not failed).
-    if: ${{ github.event_name == 'release' && github.repository == 'crestalnetwork/intentkit' }}
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-
-      - name: Extract version from tag
-        id: version
-        run: |
-          VERSION=${{ github.event.release.tag_name }}
-          VERSION_NO_V=${VERSION#v}
-          echo "version=${VERSION_NO_V}" >> $GITHUB_OUTPUT
-
-      - name: Update version in pyproject.toml
-        run: |
-          sed -i 's/version = ".*"/version = "${{ steps.version.outputs.version }}"/' pyproject.toml
-
-      - name: Update version in __init__.py
-        run: |
-          cd intentkit
-          sed -i 's/__version__ = ".*"/__version__ = "${{ steps.version.outputs.version }}"/' __init__.py
-
-      - name: Build package
-        run: |
-          uv build
-
-      - name: Publish to PyPI
-        run: |
-          uv publish --token ${{ secrets.UV_PUBLISH_TOKEN }} dist/*
-
   docker:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Docker meta
-        id: meta
-        uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
-        with:
-          # list of Docker images to use as base name for tags
-          images: |
-            ghcr.io/${{ github.repository }}
-          # generate Docker tags based on the following events/attributes
-          tags: |
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@6524bf65af31da8d45b59e8c27de4bd072b392f5
@@ -85,32 +23,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
-        with:
-          build-args: |
-            RELEASE=${{ github.event.release.tag_name || 'latest'}}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=intentkit
-          cache-to: type=gha,mode=max,scope=intentkit
-
       - name: Docker meta for Frontend
+        if: github.repository == 'crestalnetwork/intentkit'
         id: meta-frontend
         uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
         with:
           images: |
             ghcr.io/${{ github.repository }}-frontend
           tags: |
-            type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=raw,value=dev,enable=${{ github.event.release.prerelease }}
+            type=raw,value=prod,enable=${{ !github.event.release.prerelease }}
 
       - name: Build and push Frontend
+        if: github.repository == 'crestalnetwork/intentkit'
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
         with:
           context: ./frontend
@@ -123,141 +51,28 @@ jobs:
           cache-from: type=gha,scope=intentkit-frontend
           cache-to: type=gha,mode=max,scope=intentkit-frontend
 
-      - name: Docker meta for Telegram Integration
-        id: meta-telegram
+      - name: Docker meta for Server
+        id: meta-server
         uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
         with:
           images: |
-            ghcr.io/${{ github.repository }}-telegram
+            ghcr.io/${{ github.repository }}-server
           tags: |
-            type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=raw,value=dev,enable=${{ github.event.release.prerelease }}
+            type=raw,value=prod,enable=${{ !github.event.release.prerelease }}
 
-      - name: Build and push Telegram Integration
+      - name: Build and push Server
         uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
         with:
-          context: ./integrations
-          file: ./integrations/Dockerfile.telegram
+          context: ./server
+          file: ./server/Dockerfile
           build-args: |
             RELEASE=${{ github.event.release.tag_name || 'latest'}}
           push: true
-          tags: ${{ steps.meta-telegram.outputs.tags }}
-          labels: ${{ steps.meta-telegram.outputs.labels }}
-          cache-from: type=gha,scope=intentkit-telegram
-          cache-to: type=gha,mode=max,scope=intentkit-telegram
-
-      - name: Docker meta for WeChat Integration
-        id: meta-wechat
-        uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
-        with:
-          images: |
-            ghcr.io/${{ github.repository }}-wechat
-          tags: |
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
-
-      - name: Build and push WeChat Integration
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
-        with:
-          context: ./integrations
-          file: ./integrations/Dockerfile.wechat
-          build-args: |
-            RELEASE=${{ github.event.release.tag_name || 'latest'}}
-          push: true
-          tags: ${{ steps.meta-wechat.outputs.tags }}
-          labels: ${{ steps.meta-wechat.outputs.labels }}
-          cache-from: type=gha,scope=intentkit-wechat
-          cache-to: type=gha,mode=max,scope=intentkit-wechat
-
-      - name: Docker meta for Lark Integration
-        id: meta-lark
-        uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
-        with:
-          images: |
-            ghcr.io/${{ github.repository }}-lark
-          tags: |
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
-
-      - name: Build and push Lark Integration
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
-        with:
-          context: ./integrations
-          file: ./integrations/Dockerfile.lark
-          build-args: |
-            RELEASE=${{ github.event.release.tag_name || 'latest'}}
-          push: true
-          tags: ${{ steps.meta-lark.outputs.tags }}
-          labels: ${{ steps.meta-lark.outputs.labels }}
-          cache-from: type=gha,scope=intentkit-lark
-          cache-to: type=gha,mode=max,scope=intentkit-lark
-
-      - name: Docker meta for Slack Integration
-        id: meta-slack
-        uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96
-        with:
-          images: |
-            ghcr.io/${{ github.repository }}-slack
-          tags: |
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=dev,enable=${{ github.event_name == 'release' && github.event.action == 'prereleased' }}
-            type=raw,value=prod,enable=${{ github.event_name == 'release' && github.event.action == 'released' }}
-
-      - name: Build and push Slack Integration
-        uses: docker/build-push-action@48aba3b46d1b1fec4febb7c5d0c644b249a11355
-        with:
-          context: ./integrations
-          file: ./integrations/Dockerfile.slack
-          build-args: |
-            RELEASE=${{ github.event.release.tag_name || 'latest'}}
-          push: true
-          tags: ${{ steps.meta-slack.outputs.tags }}
-          labels: ${{ steps.meta-slack.outputs.labels }}
-          cache-from: type=gha,scope=intentkit-slack
-          cache-to: type=gha,mode=max,scope=intentkit-slack
-
-      - name: Build Success Notification
-        if: ${{ success() }}
-        uses: appleboy/telegram-action@master
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          format: markdown
-          disable_web_page_preview: true
-          message: |
-            ✅ *Build Succeeded*
-            *Repository:* `${{ github.repository }}`
-            *Status:* Completed
-            *Branch:* `${{ github.ref }}`
-            *Author:* ${{ github.actor }}
-
-      - name: Build Failure Notification
-        if: ${{ failure() }}
-        uses: appleboy/telegram-action@master
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          format: markdown
-          disable_web_page_preview: true
-          message: |
-            ❌ *Build Failed*
-            *Repository:* `${{ github.repository }}`
-            *Status:* Failed
-            *Branch:* `${{ github.ref }}`
-            *Author:* ${{ github.actor }}
-            *Action:* [View Run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          tags: ${{ steps.meta-server.outputs.tags }}
+          labels: ${{ steps.meta-server.outputs.labels }}
+          cache-from: type=gha,scope=intentkit-server
+          cache-to: type=gha,mode=max,scope=intentkit-server

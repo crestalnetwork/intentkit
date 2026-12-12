@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 
 export default function DiscoverLayout({
   children,
@@ -30,13 +31,11 @@ export default function DiscoverLayout({
   ];
 
   return (
-    <div className="container py-10">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">Discover</h1>
-        <p className="text-muted-foreground mt-2">
-          Explore public agents and their content.
-        </p>
-      </div>
+    <PageContainer width="wide">
+      <PageHeader
+        title="Discover"
+        description="Explore public agents and their content."
+      />
       <div className="flex border-b mb-6">
         {tabs.map((tab) => (
           <Link
@@ -54,6 +53,6 @@ export default function DiscoverLayout({
         ))}
       </div>
       {children}
-    </div>
+    </PageContainer>
   );
 }

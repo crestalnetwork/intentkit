@@ -1,15 +1,13 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+"use client";
+
+import { Card } from "@/components/ui/card";
 import { AgentResponse } from "@/types/agent";
 import { getImageUrl } from "@/lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Bot, Cpu } from "lucide-react";
+import { AgentAvatar } from "@/components/features/AgentAvatar";
 import Link from "next/link";
+import { useToolsetTitles } from "@/hooks/useToolCatalog";
+
+const MAX_TOOLSET_CHIPS = 3;
 
 interface AgentCardProps {
   agent: AgentResponse;
@@ -20,8 +18,8 @@ export function AgentCard({ agent }: AgentCardProps) {
   const displayDescription = agent.description || "No description available";
   const resolvedImage = getImageUrl(agent.picture);
 
-  // Extract active toolsets
-  const activeTools = agent.tools ?? [];
+  const toolsets = useToolsetTitles(agent);
+  const modelLabel = agent.model.includes("/") ? agent.model.split("/").pop() : agent.model;
 
   const handleImageError = (event: React.SyntheticEvent<HTMLImageElement>) => {
     if (!resolvedImage) return;
@@ -35,57 +33,42 @@ export function AgentCard({ agent }: AgentCardProps) {
   };
 
   return (
-    <Link href={`/agent/${agent.slug || agent.id}`} className="block h-full group">
-      <Card className="flex flex-col h-full transition-colors hover:bg-muted/50 hover:border-primary/50">
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-3">
-            <Avatar className="h-9 w-9">
-              {resolvedImage ? (
-                <AvatarImage
-                  src={resolvedImage}
-                  alt={displayName}
-                  className="object-cover"
-                  onError={handleImageError}
-                />
-              ) : null}
-              <AvatarFallback className="bg-primary/10">
-                <Bot className="h-5 w-5 text-primary" />
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1">
-              <CardTitle className="text-base font-semibold truncate leading-none">
-                {displayName}
-              </CardTitle>
-              <div className="flex items-center gap-2 mt-1.5 text-[10px] text-muted-foreground font-mono">
-                <span className="shrink-0" title={agent.slug || agent.id}>
-                  #{agent.slug || agent.id.slice(0, 8)}
-                </span>
-                <span className="w-px h-3 bg-border shrink-0" />
-                <span className="flex items-center gap-1 truncate">
-                  <Cpu className="h-3 w-3 shrink-0" />
-                  {agent.model.includes("/") ? agent.model.split("/").pop() : agent.model}
-                </span>
-              </div>
-            </div>
+    <Link href={`/agent/${agent.slug || agent.id}`} className="group block h-full">
+      <Card className="flex h-full flex-col p-5 transition-all group-hover:border-foreground/20 group-hover:shadow-sm">
+        <div className="flex items-start gap-3">
+          <AgentAvatar
+            name={displayName}
+            src={resolvedImage}
+            className="h-10 w-10"
+            onImageError={handleImageError}
+          />
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-semibold leading-tight">{displayName}</h3>
+            <p className="mt-1 truncate text-xs text-muted-foreground" title={agent.model}>
+              {modelLabel}
+            </p>
           </div>
-          <CardDescription className="line-clamp-3 min-h-[3rem] mt-3 text-xs break-words">
-            {displayDescription}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex-1 pt-0">
-          {activeTools.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mt-auto">
-              {activeTools.map((tool) => (
-                <span
-                  key={tool}
-                  className="inline-flex items-center rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground ring-1 ring-inset ring-gray-500/10"
-                >
-                  {tool}
-                </span>
-              ))}
-            </div>
-          )}
-        </CardContent>
+        </div>
+        <p className="mt-3 line-clamp-3 flex-1 text-sm text-muted-foreground wrap-break-word">
+          {displayDescription}
+        </p>
+        {toolsets.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {toolsets.slice(0, MAX_TOOLSET_CHIPS).map((title) => (
+              <span
+                key={title}
+                className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                {title}
+              </span>
+            ))}
+            {toolsets.length > MAX_TOOLSET_CHIPS && (
+              <span className="inline-flex items-center px-1 py-0.5 text-xs text-muted-foreground">
+                +{toolsets.length - MAX_TOOLSET_CHIPS}
+              </span>
+            )}
+          </div>
+        )}
       </Card>
     </Link>
   );

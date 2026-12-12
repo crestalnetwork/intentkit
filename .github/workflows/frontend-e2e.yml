@@ -1,0 +1,59 @@
+name: Frontend E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/frontend-e2e.yml"]
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/frontend-e2e.yml"]
+  # Re-render the Linux baselines on CI and upload them; commit the artifact
+  # under frontend/e2e/__screenshots__/linux.
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: Re-render the Linux screenshot baselines
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same script as local runs: the Playwright image matching the lockfile.
+      - name: Playwright
+        env:
+          UPDATE_SNAPSHOTS: ${{ inputs.update_snapshots }}
+        run: |
+          if [ "$UPDATE_SNAPSHOTS" = "true" ]; then
+            sh e2e/docker.sh --update-snapshots=all
+          else
+            sh e2e/docker.sh
+          fi
+
+      - name: Upload Linux baselines
+        if: success() && inputs.update_snapshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-baselines
+          path: frontend/e2e/__screenshots__/linux
+          retention-days: 7
+
+      - name: Upload failure diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: frontend/test-results
+          retention-days: 7

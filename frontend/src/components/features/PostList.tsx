@@ -14,9 +14,11 @@ import {
     CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { FileText, Bot } from "lucide-react";
 import { getImageUrl } from "@/lib/utils";
+import { EmptyState, InlineError } from "@/components/features/InlineState";
 
 interface PostListProps {
     agentId?: string;
@@ -28,7 +30,6 @@ export function PostList({ agentId }: PostListProps) {
         isLoading,
         error,
         refetch,
-        isRefetching,
     } = useQuery({
         queryKey: agentId ? ["posts", agentId] : ["posts"],
         queryFn: () => agentId ? postApi.getByAgent(agentId, 50) : postApi.getAll(50),
@@ -38,9 +39,7 @@ export function PostList({ agentId }: PostListProps) {
         return (
             <div className="space-y-4">
                 {[1, 2, 3].map((i) => (
-                    <Card key={i} className="animate-pulse">
-                        <CardHeader className="h-[140px] bg-muted/50" />
-                    </Card>
+                    <Skeleton key={i} className="h-[140px] rounded-lg" />
                 ))}
             </div>
         );
@@ -48,22 +47,19 @@ export function PostList({ agentId }: PostListProps) {
 
     if (error) {
         return (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-center text-destructive">
-                <p className="font-medium">Error loading posts</p>
+            <InlineError title="Error loading posts" error={error}>
                 <Button variant="link" onClick={() => refetch()}>
                     Try Again
                 </Button>
-            </div>
+            </InlineError>
         );
     }
 
     if (!posts?.length) {
         return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-                <FileText className="mb-4 h-12 w-12 opacity-20" />
-                <h3 className="text-lg font-semibold">No posts yet</h3>
-                <p className="text-sm">Posts from your agents will appear here.</p>
-            </div>
+            <EmptyState icon={FileText} title="No posts yet">
+                Posts from your agents will appear here.
+            </EmptyState>
         );
     }
 

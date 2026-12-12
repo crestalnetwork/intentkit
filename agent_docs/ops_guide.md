@@ -1,40 +1,7 @@
-# Operations Guide
+# Operations
 
-This guide provides detailed information for Git operations and release management in IntentKit.
+Run the [checks](test.md) before committing. Commit only with explicit approval. Use a one-line conventional commit with a lowercase subject.
 
-## Git Commit
+For an authorized release, synchronize main, review the changes from the last tag and update release_notes.md and CHANGELOG.md. Use a semantic tag and pass release_notes.md to GitHub Releases. A published release builds the server image and the public release also builds the single-user frontend. Stable releases update latest and prod. Verify image digests, database migrations and service health. Keep deployment credentials and private history out of public snapshots.
 
-### Pre-commit Steps
-
-1. Run `ruff format && ruff check --fix` before commit.
-2. Make sure all tests pass before commit.
-
-### Commit Message Format
-
-When you generate git commit message, always start with one of `feat/fix/chore/docs/test/refactor/improve`. 
-
-**Format**: `<type>: <subject>`
-
-- Subject should start with lowercase
-- Only one-line needed, do not generate commit message body
-
-**Examples**:
-- `feat: add new firecrawl tool`
-- `fix: resolve circular dependency in models`
-- `chore: update dependencies`
-
-## Github Release
-
-### Version Number Rules
-
-Follow Semantic Versioning
-
-### Release Steps
-
-1. Make a `git pull --rebase` first. If the local branch is main,  `git push` it.
-2. Find the last version number in release.
-3. Leave the version number in `pyproject.toml` there, it will be changed in CI.
-4. Diff `origin/main` with it, summarize release notes to business language, not a technical one. List new features. For bug fixes and improvements, provide vague descriptions, such as "fixed bugs in the xxx module". Then save it to `release_notes.md` for later use. The repository is private — do not include a diff/compare link.
-5. If the release is **not pre-release**, also insert the release note to the beginning of `CHANGELOG.md` (This file contains all history release notes, don't use it in gh command). Commit and push `release_notes.md` and `CHANGELOG.md`.
-6. Construct `gh release create` command, use `release_notes.md` as notes file in gh command.
-7. Git Pull back the new tags.
+Back up PostgreSQL, object storage and encryption keys. Rehearse `intentkit migrate` against a restored database with the new server before switching traffic. Use an empty database for a fresh installation. Existing Go databases and the v2.42.0 schema are supported. Earlier schemas must first be upgraded to a supported revision using the matching old release. Stop old workers and channel adapters before starting the new server. Keep the previous volumes until you have verified access and message history.

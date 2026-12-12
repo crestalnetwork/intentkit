@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { validateAgentForm } from "./AgentForm";
+import { projectAgentToForm, validateAgentForm } from "./AgentForm";
 import { cleanAgentPayload } from "./formUtils";
+import type { ToolCatalog } from "@/lib/toolCatalog";
 
 /**
  * The form's constraints are a hand-written mirror of `AgentUpdate` in
@@ -95,21 +96,21 @@ describe("cleanAgentPayload", () => {
 
     it("drops empties on create so server defaults apply", () => {
         const out = cleanAgentPayload(
-            { name: "T", system_prompt: "", tools: [], sub_agents: [] },
+            { name: "T", system_prompt: "", toolsets: [], sub_agents: [] },
             "create",
         );
         expect("system_prompt" in out).toBe(false);
-        expect("tools" in out).toBe(false);
+        expect("toolsets" in out).toBe(false);
         expect("sub_agents" in out).toBe(false);
     });
 
     it("sends empties on edit so clearing a field lands", () => {
         const out = cleanAgentPayload(
-            { name: "T", system_prompt: "", tools: [] },
+            { name: "T", system_prompt: "", toolsets: [] },
             "edit",
         );
         expect(out.system_prompt).toBe("");
-        expect(out.tools).toEqual([]);
+        expect(out.toolsets).toEqual([]);
     });
 
     it("sends null on edit but not on create", () => {
@@ -121,8 +122,67 @@ describe("cleanAgentPayload", () => {
             .toBe(false);
     });
 
-    it("de-duplicates tool names", () => {
-        const out = cleanAgentPayload({ tools: ["a", "b", "a"] }, "edit");
-        expect(out.tools).toEqual(["a", "b"]);
+    it("de-duplicates toolset names", () => {
+        const out = cleanAgentPayload({ toolsets: ["a", "b", "a"] }, "edit");
+        expect(out.toolsets).toEqual(["a", "b"]);
     });
 });
+
+describe("projectAgentToForm", () => {
+    it("round-trips skills from the editable agent", () => {
+        const values = projectAgentToForm({
+            name: "T",
+            skills: ["weekly-report", "tone"],
+            owner: "someone", // not a form field
+        });
+        expect(values.skills).toEqual(["weekly-report", "tone"]);
+        expect("owner" in values).toBe(false);
+    });
+
+    it("drops null skills so the form treats them as unset", () => {
+        expect("skills" in projectAgentToForm({ name: "T", skills: null })).toBe(false);
+    });
+});
+
+describe("projectAgentToForm toolsets", () => {
+    const catalog: ToolCatalog = {
+        image: { tools: { image_gpt: {}, image_grok: {} } },
+        video: { tools: { video_hailuo: {} } },
+    };
+
+    it("keeps the agent's toolsets, even ones the catalog does not list", () => {
+        // A registered toolset this deployment cannot run must survive a save.
+        const values = projectAgentToForm(
+            { toolsets: ["video", "dune"], tools: ["video_hailuo"] },
+            catalog,
+        );
+        expect(values.toolsets).toEqual(["video", "dune"]);
+        // The derived tool list is read-only and never sent back.
+        expect("tools" in values).toBe(false);
+    });
+
+    it("derives toolsets from legacy tools so nothing is lost", () => {
+        const values = projectAgentToForm(
+            { toolsets: null, tools: ["image_grok", "http_get"] },
+            catalog,
+        );
+        expect(values.toolsets).toEqual(["image"]);
+    });
+
+    it("leaves toolsets unset without a catalog, so saving keeps them", () => {
+        const values = projectAgentToForm({ name: "T", toolsets: ["image"] });
+        expect("toolsets" in values).toBe(false);
+        expect("toolsets" in cleanAgentPayload(values, "edit")).toBe(false);
+    });
+});
+
+describe("cleanAgentPayload skills", () => {
+    it("sends an empty list on edit so clearing all skills lands", () => {
+        expect(cleanAgentPayload({ skills: [] }, "edit").skills).toEqual([]);
+    });
+
+    it("omits an empty list on create", () => {
+        expect("skills" in cleanAgentPayload({ skills: [] }, "create")).toBe(false);
+    });
+});
+

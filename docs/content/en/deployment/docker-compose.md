@@ -1,82 +1,26 @@
 ---
-title: "Docker Compose"
+title: Docker Compose
 weight: 1
 ---
 
-## Prerequisites
+Use Docker Compose 2.24 or later on a server with a DNS name and ports 80 and 443 available. Clone this repository and run the following in its root.
 
-- Docker and Docker Compose v2
-- A server with ports 80 and 443 open
-- A domain name for the application (e.g., `app.example.com`)
-
-## Setup
-
-Create a directory and download the required files:
-
-```bash
-mkdir intentkit
-cd intentkit
+```sh
+cp .env.example deployment/.env
+cd deployment
+chmod 600 .env
+openssl rand -base64 32
 ```
 
-```bash
-curl -O https://raw.githubusercontent.com/crestalnetwork/intentkit/main/deployment/docker-compose.yml
-curl -O https://raw.githubusercontent.com/crestalnetwork/intentkit/main/deployment/caddy-entrypoint.sh
-curl -O https://raw.githubusercontent.com/crestalnetwork/intentkit/main/.env.example
+Set `ENCRYPTION_KEYS` to `k1:` followed by the generated key. Back up this key separately. Set `APP_DOMAIN` to the hostname, `TLS_EMAIL` to a contact email, `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` to unique credentials and configure your model provider. Use a separate Compose project for a fresh installation.
 
-chmod +x caddy-entrypoint.sh
+```sh
+docker compose -p intentkit4 up -d --wait
+docker compose -p intentkit4 ps
 ```
 
-## Configure environment
+Visit your HTTPS domain. Caddy protects the single-user UI, API and static files with Basic Auth. The server polls Telegram. External webhooks need a separate authenticated routing design. To update, back up the database, object storage and configuration, pull the images and rerun the same up command with the same project name.
 
-```bash
-cp .env.example .env
-```
+## Upgrade
 
-Edit `.env` and configure the required variables:
-
-- `APP_DOMAIN` — domain for the application (e.g., `app.example.com`)
-- `TLS_EMAIL` — email for Let's Encrypt certificate registration
-- `BASIC_AUTH_USER` — username for basic auth (leave empty to disable)
-- `BASIC_AUTH_PASSWORD` — password for basic auth (leave empty to disable)
-- `OPENAI_API_KEY` — your OpenAI API key
-
-## Start the stack
-
-```bash
-docker compose up -d
-```
-
-## Verify
-
-Check that all containers are running:
-
-```bash
-docker compose ps
-```
-
-Check the logs for errors:
-
-```bash
-docker compose logs -f
-```
-
-Visit your domain (e.g., `https://app.example.com`) to confirm everything is working.
-
-## Update services
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-## Stop the stack
-
-```bash
-docker compose down
-```
-
-Note: Named volumes are preserved after stopping. To remove them as well:
-
-```bash
-docker compose down -v
-```
+Back up PostgreSQL, object storage and encryption keys. Rehearse `intentkit migrate` against a restored database with the new server before switching traffic. Use an empty database for a fresh installation. Existing Go databases and the v2.42.0 schema are supported. Earlier schemas must first be upgraded to a supported revision using the matching old release. Stop old workers and channel adapters before starting the new server. Keep the previous volumes until you have verified access and message history.

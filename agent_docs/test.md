@@ -1,20 +1,5 @@
-# Testing Guide
+# Testing
 
-## Test Types & Markers
-- **Unit Tests**: Located in `tests/` (except `tests/bdd/`). Run in CI.
-- **BDD Tests**: Located in `tests/bdd/`. Local only, loads `.env` via `tests/bdd/conftest.py`.
+From `server/`, run `go vet ./...` and `go test -race -count=1 ./...`. Set `INTENTKIT_TEST_PG` to a disposable PostgreSQL DSN with database creation privileges and `INTENTKIT_TEST_REDIS` to a dedicated Redis URL for integration coverage. Never point tests at a shared deployment. Live provider and load tests require explicit configuration.
 
-## BDD Database Isolation
-- BDD tests use a separate `bdd` database (overrides `DB_NAME` from `.env`).
-- `tests/bdd/conftest.py` drops, recreates `bdd` database, and **initializes tables** before each test session.
-- Requires PostgreSQL running with access to create/drop databases.
-
-## Commands
-```bash
-pytest -m "not bdd"  # Unit tests only (CI)
-pytest -m bdd        # BDD tests only (local)
-pytest               # All tests
-```
-
-## Writing BDD Tests
-Place in `tests/bdd/`. Mark with `@pytest.mark.bdd`. Access env vars from `.env`.
+In `frontend/`, run `npm ci`, `npm run lint`, `npm run typecheck` and `npm test`. Validate the local stack with `docker compose --env-file .env.example config -q` at the root.

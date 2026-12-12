@@ -215,13 +215,15 @@ export function SelectField({
 }
 
 interface SectionProps {
+    id: string;
     title: string;
     children: React.ReactNode;
 }
 
-export function Section({ title, children }: SectionProps) {
+// scroll-mt clears the sticky site header and SectionNav.
+export function Section({ id, title, children }: SectionProps) {
     return (
-        <section className="mb-8">
+        <section id={id} className="mb-8 scroll-mt-[calc(var(--site-header-h)+4rem)]">
             <h2 className="mb-4 border-b pb-2 text-lg font-semibold">{title}</h2>
             {children}
         </section>

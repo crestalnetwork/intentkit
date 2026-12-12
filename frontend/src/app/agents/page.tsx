@@ -5,13 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardHeader,
-} from "@/components/ui/card";
 import { agentApi } from "@/lib/api";
 import type { AgentResponse } from "@/types/agent";
 import { AgentCard } from "@/components/features/AgentCard";
+import { PageContainer, PageHeader } from "@/components/features/Page";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, InlineError } from "@/components/features/InlineState";
 
 export default function AgentsPage() {
   const {
@@ -24,49 +23,32 @@ export default function AgentsPage() {
   });
 
   return (
-    <div className="container py-10">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Agents</h1>
-          <p className="text-muted-foreground mt-2">
-            Manage your autonomous agents.
-          </p>
-        </div>
-        <div className="flex items-center space-x-2">
+    <PageContainer width="wide">
+      <PageHeader
+        title="Agents"
+        description="Manage your autonomous agents."
+        actions={
           <Link href="/agent/new">
             <Button size="sm">
               <Plus className="mr-2 h-4 w-4" />
               New Agent
             </Button>
           </Link>
-        </div>
-      </div>
+        }
+      />
 
       {isAgentsLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
-            <Card key={i} className="animate-pulse">
-              <CardHeader className="h-[140px] bg-muted/50" />
-            </Card>
+            <Skeleton key={i} className="h-[140px] rounded-lg" />
           ))}
         </div>
       ) : agentsError ? (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-destructive">
-          <p className="font-medium">Error loading agents</p>
-          <p className="text-sm mt-1">
-            {agentsError instanceof Error
-              ? agentsError.message
-              : "Please try again later."}
-          </p>
-        </div>
+        <InlineError title="Error loading agents" error={agentsError} />
       ) : agents && agents.length === 0 ? (
-        <div className="rounded-lg border border-border p-8 text-center">
-          <Bot className="mx-auto h-12 w-12 text-muted-foreground" />
-          <h3 className="mt-4 text-lg font-semibold">No agents found</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Create an agent to get started.
-          </p>
-        </div>
+        <EmptyState icon={Bot} title="No agents found">
+          Create an agent to get started.
+        </EmptyState>
       ) : (
         <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[...(agents || [])]
@@ -80,6 +62,6 @@ export default function AgentsPage() {
             ))}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

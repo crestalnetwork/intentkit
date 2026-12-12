@@ -1,0 +1,1029 @@
+# IntentKit LLM model catalog -- the single source of truth for available models.
+#
+# Loaded at import time into AVAILABLE_MODELS, keyed by "{provider}:{id}".
+# There is no database override: edit this file and restart to change the catalog.
+#
+# Field notes:
+#   prices            USD per 1M tokens; quoted as strings to keep exact Decimal precision.
+#   id                stable series id, no version number (e.g. "gemini-flash",
+#                     "openai/gpt-luna"). Agents store this id, so a version
+#                     bump never touches agent config; put the version in name.
+#   api_id            the model id actually sent to the provider; defaults to id.
+#                     OpenRouter rows use the "~<author>/<family>-latest" alias
+#                     when OpenRouter has one: it re-points on every release, so
+#                     a bump there is a name change plus a price check. Rows
+#                     without an alias pin the versioned id and are bumped by
+#                     hand. api_id is indexed like id, so agents storing the
+#                     versioned id keep resolving without a legacy_ids entry.
+#   provider          which integration serves the model (see LLMProvider).
+#   origin_provider   OpenRouter-only. Pins the upstream provider on OpenRouter via
+#                     {"order": [origin_provider], "allow_fallbacks": false}.
+#                     Pin the bare provider slug, not a quant-suffixed tag: the
+#                     pin matches endpoint tags by prefix and survives quant swaps.
+#                     Omit to let OpenRouter pick the upstream provider.
+#   legacy_ids        Retired ids this model supersedes (the versioned ids agents
+#                     stored before ids became series ids, plus older series).
+#                     Agents still storing one are routed here at resolve time;
+#                     never reuse a legacy id for a live model. When retiring a
+#                     series, move its id (and its own legacy_ids) onto the
+#                     successor entry.
+#   reasoning_effort  Default reasoning/thinking effort when the agent doesn't
+#                     set one. Uses OpenRouter's unified scale:
+#                     "max"/"xhigh"/"high"/"medium"/"low"/"minimal"/"none" or null.
+#   reasoning_levels  Efforts this model actually supports (same scale, per the
+#                     provider's official docs). Agent requests are clamped to
+#                     the nearest member: omit "none" for models whose reasoning
+#                     cannot be disabled; single-member lists mean no control.
+#   intelligence/speed/price_level  1-5 ratings, derived from OpenRouter's
+#                     public data (re-scored 2026-09-29) so they compare across
+#                     rows; direct rows copy their OpenRouter twin.
+#                     intelligence: Artificial Analysis intelligence index from
+#                       /api/v1/models (5 >=50, 4 >=42, 3 >=35, 2 >=20, else 1).
+#                     speed: pinned endpoint's throughput_last_30m p50 in tok/s
+#                       (5 >=80, 4 >=55, 3 >=35, 2 >=25, else 1), +1 when
+#                       latency p50 is under 1s, -1 when over 4s, clamped to 1-5.
+#                     price_level: blended USD/1M at 3:1 input:output
+#                       (1 <0.3, 2 <1.2, 3 <3.5, 4 <6.5, else 5).
+#                     Rows OpenRouter has no index or stats for are judged
+#                     against their siblings.
+#   byok              BYOK providers serving this model on a team's own key,
+#                     beyond the one of the row's own kind (OpenRouter rows on
+#                     an OpenRouter key, OpenAI rows on an OpenAI key, Google
+#                     rows on a Gemini key, all under their api_id). Map a
+#                     provider (vercel, anthropic, opencode_go) to its model
+#                     id; OpenCode Go takes {id, api} where api is its wire
+#                     protocol for the model: chat (default), responses or
+#                     anthropic (https://opencode.ai/docs/go/). Keep the
+#                     routes on the OpenRouter row; bump them with api_id.
+#   compress_cold/compress_warm/compress_hot
+#                     Optional per-model history-compression thresholds in tokens.
+#                     Which one applies depends on how long ago the previous LLM
+#                     request happened: hot within 1 hour, warm within 1 day,
+#                     cold beyond that. Omit for the defaults: cold 20000,
+#                     warm 50% of context_length, hot 80% of context_length.
+
+
+- id: "google/gemma:free"
+  api_id: "google/gemma-4-31b-it:free"
+  name: "Gemma 4 31B (Free)"
+  provider: openrouter
+  origin_provider: "google-ai-studio"   # lock OpenRouter upstream
+  enabled: true
+  input_price: "0"
+  cached_input_price: null
+  output_price: "0"
+  price_level: 1
+  context_length: 262144
+  output_length: 32768
+  intelligence: 2
+  speed: 1
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["minimal", "high"]
+  timeout: 300
+
+- id: "openrouter/free"
+  name: "OpenRouter Free"
+  provider: openrouter
+  enabled: true
+  input_price: "0"
+  cached_input_price: null
+  output_price: "0"
+  price_level: 1
+  context_length: 200000
+  output_length: 20000
+  intelligence: 2
+  speed: 2
+  supports_image_input: false
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+  timeout: 300
+
+# OpenRouter has no Qwen "latest" alias, so api_id pins the dated snapshot
+# (OpenRouter delisted the undated qwen3.8-max on 2026-09-04). The 0902 build
+# makes reasoning mandatory: effort "none" 400s, while minimal through xhigh
+# are all accepted (verified 2026-09-29).
+- id: "qwen/qwen-max"
+  api_id: "qwen/qwen3.8-max-0902"
+  name: "Qwen3.8 Max"
+  provider: openrouter
+  origin_provider: "alibaba"   # lock OpenRouter upstream
+  legacy_ids: ["qwen/qwen3.8-max", "qwen/qwen3.7-max"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.25"
+  output_price: "6"
+  price_level: 3
+  context_length: 1000000
+  output_length: 131072
+  intelligence: 4
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["minimal", "low", "medium", "high", "xhigh"]
+  timeout: 300
+  byok:
+    vercel: "alibaba/qwen3.8-max-0902"
+
+- id: "qwen/qwen-plus"
+  api_id: "qwen/qwen3.7-plus"
+  name: "Qwen3.7 Plus"
+  provider: openrouter
+  origin_provider: "alibaba"   # lock OpenRouter upstream
+  legacy_ids: ["qwen/qwen3.6-plus"]
+  enabled: true
+  input_price: "0.32"
+  cached_input_price: "0.064"
+  output_price: "1.28"
+  price_level: 2
+  context_length: 1000000
+  output_length: 131072
+  intelligence: 2
+  speed: 1
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+  byok:
+    vercel: "alibaba/qwen3.7-plus"
+    opencode_go: {id: "qwen3.7-plus", api: "anthropic"}
+
+- id: "minimax/minimax"
+  api_id: "minimax/minimax-m3"
+  name: "MiniMax M3"
+  provider: openrouter
+  origin_provider: "minimax"   # lock OpenRouter upstream
+  legacy_ids: ["minimax/minimax-m2-her"]
+  enabled: true
+  input_price: "0.3"
+  cached_input_price: "0.06"
+  output_price: "1.2"
+  price_level: 2
+  context_length: 524288
+  output_length: 512000
+  intelligence: 2
+  speed: 4
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+  byok:
+    vercel: "minimax/minimax-m3"
+    opencode_go: {id: "minimax-m3", api: "anthropic"}
+
+# MiniMax M3.1 Flash (2026-10-19): half M3's price with stronger agentic
+# scores, but reasoning is mandatory: effort "none" 400s, and MiniMax's own
+# default effort is "max" when none is sent.
+- id: "minimax/minimax-flash"
+  api_id: "minimax/minimax-m3.1-flash"
+  name: "MiniMax M3.1 Flash"
+  provider: openrouter
+  origin_provider: "minimax"   # lock OpenRouter upstream
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.015"
+  output_price: "0.6"
+  price_level: 1
+  context_length: 1000000
+  output_length: 512000
+  intelligence: 4
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh", "max"]
+  timeout: 300
+  byok:
+    vercel: "minimax/minimax-m3.1-flash"
+    # Unlike M3, OpenCode Go serves M3.1 Flash on its OpenAI-compatible endpoint.
+    opencode_go: "minimax-m3.1-flash"
+
+# MiMo V2.6 (2026-09-22): Pro went omnimodal (image/video/audio input) at
+# the V2.5 price; the V2.5 base model was renamed "Flash". The 10x-priced
+# "mimo-v2.6-pro-ultraspeed" fast edition is deliberately not listed.
+- id: "xiaomi/mimo-pro"
+  api_id: "xiaomi/mimo-v2.6-pro"
+  name: "MiMo V2.6 Pro"
+  provider: openrouter
+  origin_provider: "xiaomi/fp8"   # lock OpenRouter upstream
+  legacy_ids: ["xiaomi/mimo-v2.5-pro"]
+  enabled: true
+  input_price: "0.435"
+  cached_input_price: "0.0036"
+  output_price: "0.87"
+  price_level: 2
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 4
+  speed: 2
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+  byok:
+    vercel: "xiaomi/mimo-v2.6-pro"
+    opencode_go: "mimo-v2.6-pro"
+
+- id: "xiaomi/mimo"
+  api_id: "xiaomi/mimo-v2.6-flash"
+  name: "MiMo V2.6 Flash"
+  provider: openrouter
+  origin_provider: "xiaomi/fp8"   # lock OpenRouter upstream
+  legacy_ids: ["xiaomi/mimo-v2.5"]
+  enabled: true
+  input_price: "0.14"
+  cached_input_price: "0.0028"
+  output_price: "0.28"
+  price_level: 1
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 3
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+  byok:
+    vercel: "xiaomi/mimo-v2.6-flash"
+    opencode_go: "mimo-v2.6-flash"
+
+# Xiaomi retires "mimo-v2.5-pro" / "mimo-v2.5" on 2026-10-21 (10:00 Beijing).
+- id: "mimo-pro"
+  api_id: "mimo-v2.6-pro"
+  name: "MiMo V2.6 Pro"
+  provider: mimo_plan
+  legacy_ids: ["mimo-v2.5-pro"]
+  enabled: true
+  input_price: "0.435"
+  cached_input_price: "0.0036"
+  output_price: "0.87"
+  price_level: 2
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 4
+  speed: 2
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+
+- id: "mimo"
+  api_id: "mimo-v2.6-flash"
+  name: "MiMo V2.6 Flash"
+  provider: mimo_plan
+  legacy_ids: ["mimo-v2.5"]
+  enabled: true
+  input_price: "0.14"
+  cached_input_price: "0.0028"
+  output_price: "0.28"
+  price_level: 1
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 3
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+
+# Meta's contributor tier: prompts and completions may be used to train
+# future Meta models, in exchange for a steep discount off the standard
+# "meta/muse-spark-1.3" (1.25/0.15/4.25). Meta rate-limits it to 100 rpm, and
+# OpenRouter gates it behind the account's "18+ age confirmation" attestation
+# (openrouter.ai/settings/preferences) — requests 403 until that is ticked.
+# Reasoning is always on; "max" is only accepted on the standard tier.
+- id: "meta/muse-spark-contributor"
+  api_id: "meta/muse-spark-1.3-contributor"
+  name: "Muse Spark 1.3 (Contributor)"
+  provider: openrouter
+  origin_provider: "meta"   # lock OpenRouter upstream
+  enabled: true
+  input_price: "0.1"
+  cached_input_price: "0.002"
+  output_price: "0.2"
+  price_level: 1
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 4
+  speed: 2
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["minimal", "low", "medium", "high", "xhigh"]
+  timeout: 300
+  byok:
+    vercel: "meta/muse-spark-1.3-contributor"
+    opencode_go: {id: "muse-spark-1.3-contributor", api: "responses"}
+
+# K3.1 Pro (2026-10-23) is the post-trained successor of K3 at a lower price
+# (K3 was 3/0.3/15). "~moonshotai/kimi-latest" still resolved to K3 on
+# 2026-10-25, so api_id pins K3.1 Pro until the alias catches up (then move
+# the alias back from legacy_ids into api_id).
+# Reasoning control is unchanged from K3: "none" disables it and
+# "low"/"high"/"max" all route. "max" stays available but is not the default:
+# it can burn several thousand reasoning tokens on a simple question.
+- id: "moonshotai/kimi"
+  api_id: "moonshotai/kimi-k3.1-pro"
+  name: "Moonshot Kimi K3.1 Pro"
+  provider: openrouter
+  # No quantization pin: Moonshot retired its int4 endpoint for mxfp4, and a
+  # stale quant slug with allow_fallbacks=false would fail to route at all.
+  origin_provider: "moonshotai"   # lock OpenRouter upstream
+  legacy_ids: ["moonshotai/kimi-k2.6", "moonshotai/kimi-k2.7-code", "moonshotai/kimi-k3", "~moonshotai/kimi-latest"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.2"
+  output_price: "10"
+  price_level: 4
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 5
+  speed: 1
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "low", "high", "max"]
+  timeout: 300
+  byok:
+    vercel: "moonshotai/kimi-k3.1-pro"
+    opencode_go: "kimi-k3.1-pro"
+
+- id: "qwen/qwen-flash"
+  api_id: "qwen/qwen3.8-flash"
+  name: "Qwen3.8 Flash"
+  provider: openrouter
+  origin_provider: "alibaba"   # lock OpenRouter upstream
+  legacy_ids: ["qwen/qwen3.7-flash", "qwen/qwen3.6-flash"]
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.016"
+  output_price: "0.47"
+  price_level: 1
+  context_length: 1000000
+  output_length: 131072
+  intelligence: 3
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "none"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+  byok:
+    vercel: "alibaba/qwen3.8-flash"
+    opencode_go: {id: "qwen3.8-flash", api: "anthropic"}
+
+# Z.AI's 50% launch discount ended; the first-party endpoint bills list
+# price again (as of 2026-09-16).
+- id: "z-ai/glm-flash"
+  api_id: "~z-ai/glm-flash-latest"
+  name: "GLM 5.3 Flash"
+  provider: openrouter
+  origin_provider: "z-ai"   # lock OpenRouter upstream
+  legacy_ids: ["z-ai/glm-4.7-flash", "z-ai/glm-5.3-flash"]
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.03"
+  output_price: "0.5"
+  price_level: 1
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 3
+  speed: 1
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  # Thinking cannot be disabled (see z-ai/glm below); "low" keeps latency
+  # and cost sane for the lite-model role.
+  reasoning_effort: "low"
+  reasoning_levels: ["low", "high", "max"]
+  timeout: 300
+  byok:
+    vercel: "zai/glm-5.3-flash"
+    opencode_go: "glm-5.3-flash"
+
+- id: "z-ai/glm"
+  api_id: "~z-ai/glm-latest"
+  name: "GLM 5.3"
+  provider: openrouter
+  # Bare slug: it matches Z.ai's quant-suffixed endpoint (z-ai/fp8 today) and
+  # keeps working if they swap quantization, as Moonshot did for K3.
+  origin_provider: "z-ai"   # lock OpenRouter upstream
+  legacy_ids: ["z-ai/glm-5.1", "z-ai/glm-5.2", "z-ai/glm-5.3"]
+  enabled: true
+  input_price: "1.4"
+  cached_input_price: "0.26"
+  output_price: "4.4"
+  price_level: 3
+  context_length: 1048576
+  output_length: 131072
+  intelligence: 4
+  speed: 1
+  supports_image_input: false
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  # Z.ai dropped thinking.type=disabled in 5.3; only low/high/max remain.
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "high", "max"]
+  timeout: 300
+  byok:
+    vercel: "zai/glm-5.3"
+    opencode_go: "glm-5.3"
+
+# Sonnet 5.5 (2026-09-28): Anthropic rejects thinking "disabled", but
+# OpenRouter maps effort "none" to the "between_tools" mode (verified: no
+# reasoning tokens, tool calls still work), so "none" stays on offer.
+# Cache reads dropped to 5% of input (0.2 -> 0.1) by 2026-10-25.
+- id: "anthropic/claude-sonnet"
+  api_id: "~anthropic/claude-sonnet-latest"
+  name: "Claude Sonnet 5.5"
+  provider: openrouter
+  origin_provider: "anthropic"   # lock OpenRouter upstream
+  legacy_ids: ["anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-5"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.1"
+  output_price: "10"
+  price_level: 4
+  context_length: 1000000
+  output_length: 128000
+  intelligence: 5
+  speed: 4
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "low", "medium", "high", "xhigh", "max"]
+  timeout: 300
+  byok:
+    vercel: "anthropic/claude-sonnet-5.5"
+    anthropic: "claude-sonnet-5-5"
+
+# Opus 5.5 (2026-09-22): adaptive thinking is always on (thinking "disabled"
+# 400s at every effort), so "none" is not offered; cache reads are 5% of input.
+# Anthropic's own default effort dropped to medium; we keep high explicitly.
+- id: "anthropic/claude-opus"
+  api_id: "~anthropic/claude-opus-latest"
+  name: "Claude Opus 5.5"
+  provider: openrouter
+  origin_provider: "anthropic"   # lock OpenRouter upstream
+  legacy_ids: ["anthropic/claude-opus-4.8", "anthropic/claude-opus-5"]
+  enabled: true
+  input_price: "4"
+  cached_input_price: "0.2"
+  output_price: "20"
+  price_level: 5
+  context_length: 1000000
+  output_length: 128000
+  intelligence: 5
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh", "max"]
+  timeout: 300
+  byok:
+    vercel: "anthropic/claude-opus-5.5"
+    anthropic: "claude-opus-5-5"
+
+# Gemini 4 Argon (GA 2026-10-13) succeeds 3.1 Pro: OpenRouter's
+# "~google/gemini-pro-latest" points at it. Google bills an introductory
+# 2/0.1/10 through 2026-11-30 and 4/0.2/20 from 2026-12-01. Thinking cannot
+# be disabled. Vertex serves it on the global endpoint (the server's default
+# location); Vertex express (us-central1) 404s. Google has no "-latest" alias
+# on Vertex, so Google rows all pin versioned ids.
+- id: "gemini-pro"
+  api_id: "gemini-4-argon"
+  name: "Gemini 4 Argon"
+  provider: google
+  legacy_ids: ["gemini-3.1-pro-preview-customtools"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.1"
+  output_price: "10"
+  price_level: 4
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 5
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high"]
+  timeout: 300
+
+- id: "google/gemini-pro"
+  api_id: "~google/gemini-pro-latest"
+  name: "Gemini 4 Argon"
+  provider: openrouter
+  origin_provider: "google-vertex/global"   # lock OpenRouter upstream
+  legacy_ids: ["google/gemini-3.1-pro-preview-customtools"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.1"
+  output_price: "10"
+  price_level: 4
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 5
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high"]
+  timeout: 300
+  byok:
+    vercel: "google/gemini-4-argon"
+
+- id: "gemini-flash-lite"
+  api_id: "gemini-3.5-flash-lite"
+  name: "Gemini 3.5 Flash Lite"
+  provider: google
+  legacy_ids: ["gemini-3.1-flash-lite-preview", "gemini-3.1-flash-lite"]
+  enabled: true
+  input_price: "0.3"
+  cached_input_price: "0.03"
+  output_price: "2.5"
+  price_level: 2
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 2
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["minimal", "low", "medium", "high"]
+  timeout: 300
+
+- id: "google/gemini-flash-lite"
+  api_id: "google/gemini-3.5-flash-lite"
+  name: "Gemini 3.5 Flash Lite"
+  provider: openrouter
+  # Vertex and AI Studio bill the same here; Vertex for parity with 3.8 Flash.
+  origin_provider: "google-vertex/global"   # lock OpenRouter upstream
+  legacy_ids: ["google/gemini-3.1-flash-lite-preview", "google/gemini-3.1-flash-lite"]
+  enabled: true
+  input_price: "0.3"
+  cached_input_price: "0.03"
+  output_price: "2.5"
+  price_level: 2
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 2
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["minimal", "low", "medium", "high"]
+  timeout: 300
+  byok:
+    vercel: "google/gemini-3.5-flash-lite"
+
+# Google prices 3.8 Flash at the same introductory rate as 3.7 through
+# 2026-12-31 (1.5/0.15/7.5 from 2027-01-01). Thinking levels stay
+# low/medium/high: "minimal" is rejected and thinking cannot be disabled.
+- id: "gemini-flash"
+  api_id: "gemini-3.8-flash"
+  name: "Gemini 3.8 Flash"
+  provider: google
+  legacy_ids: ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash"]
+  enabled: true
+  input_price: "0.75"
+  cached_input_price: "0.075"
+  output_price: "3.75"
+  price_level: 3
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 3
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high"]
+  timeout: 300
+
+# OpenRouter's Vertex promo (0.375/1.875) ended in 2026-09; the Vertex and
+# AI Studio endpoints both bill Google's introductory 0.75/3.75 now.
+- id: "google/gemini-flash"
+  api_id: "~google/gemini-flash-latest"
+  name: "Gemini 3.8 Flash"
+  provider: openrouter
+  origin_provider: "google-vertex/global"   # lock OpenRouter upstream
+  legacy_ids: ["google/gemini-3-flash-preview", "google/gemini-3.5-flash", "google/gemini-3.6-flash", "google/gemini-3.7-flash"]
+  enabled: true
+  input_price: "0.75"
+  cached_input_price: "0.075"
+  output_price: "3.75"
+  price_level: 3
+  context_length: 1048576
+  output_length: 65536
+  intelligence: 3
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: true
+  supports_video_input: true
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high"]
+  timeout: 300
+  byok:
+    vercel: "google/gemini-3.8-flash"
+
+# GPT-6.1 Sol (2026-09-29) keeps GPT-6 Sol's 2/10 list price with cache reads
+# halved to 0.1. Reasoning is mandatory: OpenAI rejects effort "none", and
+# OpenRouter silently runs "none" as "low" (verified: reasoning tokens still
+# billed), so "none" is not offered. OpenAI bills prompts above 272k tokens on
+# a long-context tier the flat prices here don't model. Function calling
+# needs the Responses API, which OpenAILLM already uses.
+- id: "gpt-sol"
+  api_id: "gpt-6.1-sol"
+  name: "GPT-6.1 Sol"
+  provider: openai
+  legacy_ids: ["gpt-5.6-sol", "gpt-6-sol"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.1"
+  output_price: "10"
+  price_level: 4
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 5
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+
+- id: "openai/gpt-sol"
+  api_id: "~openai/gpt-sol-latest"
+  name: "GPT-6.1 Sol"
+  provider: openrouter
+  origin_provider: "openai"   # lock OpenRouter upstream
+  legacy_ids: ["openai/gpt-5.6-sol"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.1"
+  output_price: "10"
+  price_level: 4
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 5
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+  byok:
+    vercel: "openai/gpt-6.1-sol"
+
+- id: "gpt-terra"
+  api_id: "gpt-5.6-terra"
+  name: "GPT-5.6 Terra"
+  provider: openai
+  legacy_ids: ["gpt-5.4"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.2"
+  output_price: "12"
+  price_level: 4
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 4
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+
+- id: "openai/gpt-terra"
+  api_id: "~openai/gpt-terra-latest"
+  name: "GPT-5.6 Terra"
+  provider: openrouter
+  origin_provider: "openai"   # lock OpenRouter upstream
+  legacy_ids: ["openai/gpt-5.4", "openai/gpt-5.6-terra"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.2"
+  output_price: "12"
+  price_level: 4
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 4
+  speed: 3
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+  byok:
+    vercel: "openai/gpt-5.6-terra"
+
+- id: "gpt-luna"
+  api_id: "gpt-6-luna"
+  name: "GPT-6 Luna"
+  provider: openai
+  legacy_ids: ["gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.6-luna"]
+  enabled: true
+  input_price: "0.1"
+  cached_input_price: "0.01"
+  output_price: "0.5"
+  price_level: 1
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 3
+  speed: 4
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "low"
+  reasoning_levels: ["none", "low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+
+- id: "openai/gpt-luna"
+  api_id: "~openai/gpt-luna-latest"
+  name: "GPT-6 Luna"
+  provider: openrouter
+  origin_provider: "openai"   # lock OpenRouter upstream
+  legacy_ids: ["openai/gpt-5.4-mini", "openai/gpt-5.4-nano", "openai/gpt-5.6-luna"]
+  enabled: true
+  input_price: "0.1"
+  cached_input_price: "0.01"
+  output_price: "0.5"
+  price_level: 1
+  context_length: 1050000
+  output_length: 128000
+  intelligence: 3
+  speed: 4
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "low"
+  reasoning_levels: ["none", "low", "medium", "high", "xhigh", "max"]
+  timeout: 180
+  byok:
+    vercel: "openai/gpt-6-luna"
+    opencode_go: {id: "gpt-6-luna", api: "responses"}
+
+# DeepSeek doubles every price 01:00-04:00 and 06:00-10:00 UTC on weekdays.
+# All four DeepSeek rows below carry the off-peak (standard) rate only, the
+# way the xAI rows ignore the >200k long-context tier.
+#
+# V4.1 Flash (2026-09-10) is DeepSeek's unified multimodal build: native image
+# input, thinking on by default server-side (the toggle is passed explicitly),
+# and DeepSeek states it surpasses V4 Pro on quality, cost and speed. DeepSeek's
+# own API exposes it as the versionless "deepseek-flash"; the retired V4 ids are
+# still accepted upstream and route here via legacy_ids.
+- id: "deepseek-flash"
+  name: "Deepseek V4.1 Flash"
+  provider: deepseek
+  legacy_ids: ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.003"
+  output_price: "0.6"
+  price_level: 1
+  context_length: 1048576
+  output_length: 384000
+  intelligence: 3
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "none"
+  reasoning_levels: ["none", "high", "max"]
+  timeout: 300
+
+# OpenRouter lists each official build separately; the "-latest" alias tracks
+# the newest one (DeepSeek's own API upgrades its versionless ids in place).
+# Since 2026-10-17 it resolves to the "-1017" build at the same price.
+- id: "deepseek/deepseek-flash"
+  api_id: "~deepseek/deepseek-flash-latest"
+  name: "Deepseek V4.1 Flash"
+  provider: openrouter
+  origin_provider: "deepseek"   # lock OpenRouter upstream
+  legacy_ids: ["deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash-0731", "deepseek/deepseek-v4-flash-vision-exp", "deepseek/deepseek-v4.1-flash"]
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.003"
+  output_price: "0.6"
+  price_level: 1
+  context_length: 1048576
+  output_length: 384000
+  intelligence: 3
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "none"
+  reasoning_levels: ["none", "high", "max"]
+  timeout: 300
+  byok:
+    vercel: "deepseek/deepseek-v4.1-flash-1017"
+    opencode_go: "deepseek-v4.1-flash"
+
+- id: "deepseek-pro"
+  api_id: "deepseek-v4-pro"
+  name: "Deepseek V4 Pro"
+  provider: deepseek
+  enabled: true
+  input_price: "0.66"
+  cached_input_price: "0.022"
+  output_price: "1.98"
+  price_level: 2
+  context_length: 1048576
+  output_length: 384000
+  intelligence: 3
+  speed: 2
+  supports_image_input: false
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high", "max"]
+  timeout: 300
+
+- id: "deepseek/deepseek-pro"
+  api_id: "~deepseek/deepseek-pro-latest"
+  name: "Deepseek V4 Pro"
+  provider: openrouter
+  origin_provider: "deepseek"   # lock OpenRouter upstream
+  legacy_ids: ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-pro-0813"]
+  enabled: true
+  input_price: "0.66"
+  cached_input_price: "0.022"
+  output_price: "1.98"
+  price_level: 2
+  context_length: 1048576
+  output_length: 384000
+  intelligence: 3
+  speed: 2
+  supports_image_input: false
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high", "max"]
+  timeout: 300
+  byok:
+    vercel: "deepseek/deepseek-v4-pro"
+    opencode_go: "deepseek-v4-pro"
+
+# xAI bills prompts above 200k tokens at 2x on a long-context tier; the flat
+# prices here cover the standard tier only.
+- id: "grok"
+  api_id: "grok-4.7"
+  name: "Grok 4.7"
+  provider: xai
+  # grok-4.20 is older than 4.5+ despite the version number (Musk-style numbering)
+  legacy_ids: ["grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-non-reasoning"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.5"
+  output_price: "6"
+  price_level: 3
+  context_length: 500000
+  output_length: 128000
+  intelligence: 4
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh"]
+  timeout: 180
+
+# OpenRouter's xai endpoint billed Grok 4.7 at 1.6/0.4/4.8 at launch and moved
+# to xAI's own 2/0.5/6 list by 2026-09-29 (verified against usage.cost).
+- id: "x-ai/grok"
+  api_id: "~x-ai/grok-latest"
+  name: "Grok 4.7"
+  provider: openrouter
+  origin_provider: "xai"   # lock OpenRouter upstream
+  # grok-4.20 is older than 4.5+ despite the version number (Musk-style numbering)
+  legacy_ids: ["x-ai/grok-4.6", "x-ai/grok-4.5", "x-ai/grok-4.3", "x-ai/grok-4.20"]
+  enabled: true
+  input_price: "2"
+  cached_input_price: "0.5"
+  output_price: "6"
+  price_level: 3
+  context_length: 500000
+  output_length: 128000
+  intelligence: 4
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: false
+  supports_file_input: true
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh"]
+  timeout: 180
+  byok:
+    vercel: "spacexai/grok-4.7"
+    opencode_go: {id: "grok-4.7", api: "responses"}
+
+- id: "minimax"
+  api_id: "MiniMax-M3"
+  name: "MiniMax M3"
+  provider: minimax
+  enabled: true
+  input_price: "0.3"
+  cached_input_price: "0.06"
+  output_price: "1.2"
+  price_level: 2
+  context_length: 524288
+  output_length: 512000
+  intelligence: 2
+  speed: 4
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["none", "high"]
+  timeout: 300
+
+- id: "minimax-flash"
+  api_id: "MiniMax-M3.1-Flash"
+  name: "MiniMax M3.1 Flash"
+  provider: minimax
+  enabled: true
+  input_price: "0.15"
+  cached_input_price: "0.015"
+  output_price: "0.6"
+  price_level: 1
+  context_length: 1000000
+  output_length: 512000
+  intelligence: 4
+  speed: 5
+  supports_image_input: true
+  supports_audio_input: false
+  supports_video_input: true
+  supports_file_input: false
+  reasoning_effort: "high"
+  reasoning_levels: ["low", "medium", "high", "xhigh", "max"]
+  timeout: 300

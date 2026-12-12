@@ -10,11 +10,14 @@ export interface Agent {
   description: string | null;
   model: string;
   reasoning_effort: string | null;
+  /** Enabled toolset names; absent or null on agents that predate toolsets. */
+  toolsets?: string[] | null;
+  /** Every tool of the enabled toolsets. Derived and read-only: set `toolsets`. */
   tools: string[] | null;
+  skills?: string[] | null;
   version: string | null;
   statistics: Record<string, unknown> | null;
   assets: Record<string, unknown> | null;
-  account_snapshot: CreditAccount | null;
   extra: Record<string, unknown> | null;
   search_internet: boolean | null;
   enable_activity: boolean | null;
@@ -32,21 +35,6 @@ export interface Agent {
   linked_telegram_username: string | null;
   linked_telegram_name: string | null;
   discord_username?: string | null; // Keeping as optional if needed by UI
-}
-
-export interface CreditAccount {
-  id: string;
-  owner_type: "user" | "agent" | "team" | "platform";
-  owner_id: string;
-  free_quota: string;
-  refill_amount: string;
-  free_credits: string;
-  reward_credits: string;
-  credits: string;
-  total_income: string;
-  total_expense: string;
-  balance?: number; // Kept for backward compatibility if computed in UI
-  credit_limit?: number; // Kept for backward compatibility
 }
 
 export interface AgentQuota {

@@ -1,3 +1,224 @@
+# Release v4.0.0
+
+- One Go server now runs chat, background tasks and channel connections. Single-user Docker Compose remains available with the open-source web UI.
+- Recover saved replies after an interrupted connection and export posts as text PDFs. A pending reply returns a conflict to avoid duplicate actions.
+- Export logs, traces and metrics through OpenTelemetry, with optional Logfire integration and content capture off by default.
+- Tool selections survive upgrades. Existing conversations and agent settings are migrated during setup.
+
+### Breaking changes
+
+Use the `intentkit-server` image. The pip distribution, separate workers, legacy channel images, internal core API and Langfuse settings are retired. Legacy Casino, HTTP, GitHub and XMTP integrations are unavailable. Review tool availability before upgrading. The server no longer charges agent service fees.
+
+Back up PostgreSQL, object storage and encryption keys. Rehearse `intentkit migrate` against a restored database with the new server before switching traffic. Use an empty database for a fresh installation. Existing Go databases and the v2.42.0 schema are supported. Earlier schemas must first be upgraded to a supported revision using the matching old release. Stop old workers and channel adapters before starting the new server. Keep the previous volumes until you have verified access and message history.
+
+# Release v3.2.0
+
+## New Model
+
+- **MiniMax M3.1 Flash**: available through OpenRouter and directly through MiniMax, and on a team's own Vercel AI Gateway or OpenCode Go key. It costs half as much as MiniMax M3, is stronger at agent tasks, reads up to a million tokens, and accepts images and video. It always thinks; the agent's effort setting controls how much.
+- Deployments that only have a MiniMax key now use it for titles, conversation summaries, memory and other light background work.
+
+## Model Updates
+
+- **GPT Sol** now runs GPT-6.1 Sol, with cheaper cached input.
+- **Gemini Pro** now runs Gemini 4 Argon, a large step up in intelligence, at an introductory price.
+- **Kimi** now runs Kimi K3.1 Pro, stronger and cheaper than K3.
+- **Claude Sonnet**: cached input is now billed at Anthropic's lower rate.
+
+## Good to Know
+
+- Agents keep their chosen model and move to the new versions automatically.
+- GPT-6.1 Sol can no longer turn thinking off, so GPT Sol agents set to no thinking now run at the lowest effort.
+- Gemini 4 Argon's introductory price ends on November 30; from December 1 it costs twice as much.
+
+# Release v3.1.0
+
+## Bring Your Own Key (BYOK)
+
+- **Your own model keys**: team admins can add API keys for OpenRouter, Vercel AI Gateway, OpenAI, Anthropic, Google Gemini and OpenCode Go. The team's agents can then run catalog models on those keys, at no credit cost; tools still use credits.
+- Keys are checked with the provider when saved, and only their last characters are ever shown.
+- Agents on a team's own key stay private to the team.
+- **BYOK usage**: the team usage API reports the last 30 days of calls on the team's own keys, per model, with token counts and an estimated cost.
+
+## Security
+
+- **Encrypted credentials**: wallet keys, chat bot tokens, chat binding links and BYOK keys are now encrypted in the database. Existing ones are encrypted automatically within about an hour of turning encryption on.
+- Bot tokens are no longer included in API responses or in what the team lead sees.
+
+## Good to Know
+
+- Turn encryption on with `ENCRYPTION_KEYS` (`<id>:<base64 of 32 random bytes>`, e.g. from `openssl rand -base64 32`), or the Docker secret `encryption_keys`. Keep a copy of the key outside the server: without it, encrypted wallet keys cannot be recovered.
+- Once credentials are encrypted, the deployment cannot go back to an earlier release.
+- To rotate the key, put the new key first and keep the old one until the hourly encryption job runs without errors.
+- Saved Polymarket trading credentials are reset and are recreated on next use.
+
+# Release v3.0.2
+
+## Fixes
+
+- Fixed Gemini conversations on Google Vertex AI failing from the second message onward.
+
+## Good to Know
+
+- To run Gemini models on Vertex AI, set `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS` (a service account key with the Vertex AI User role). Vertex express mode API keys are not supported; without Vertex, Gemini agents use their OpenRouter equivalents.
+
+# Release v3.0.1
+
+## Fixes
+
+- Agent run traces now appear in Langfuse right away instead of several minutes later, and every step of a run can be filtered by its conversation, user and tags.
+
+# Release v3.0.0
+
+## New Server
+
+- **One fast service**: the backend has been rebuilt as a single service that runs the web API, agents, scheduled tasks and every chat app together. Agents use far less memory, so many more conversations can run at the same time.
+- **Chat app messages wait their turn**: a message sent while the agent is still answering the previous one is now answered after it, instead of being turned away.
+- **Lark/Feishu and Slack built in**: team channels for Lark/Feishu and Slack now run inside the main service.
+- **Team bot notifications**: the shared Telegram team bot can now send proactive notifications to bound chats.
+
+## Agents
+
+- **Toolset switches**: tools are turned on and off as whole toolsets. Existing agents keep the tools they had.
+- The casino, GitHub, HTTP request and XMTP toolsets have been removed.
+
+## Good to Know
+
+- Earlier conversations stay visible, but agents continue them with a fresh memory.
+- The new server ships as the `intentkit-server` image. Slack channels need `SLACK_SIGNING_SECRET`; Lark/Feishu uses `LARK_APP_SECRET`, `LARK_ENCRYPT_KEY` and `LARK_VERIFICATION_TOKEN` and no longer needs a separate Lark service.
+- Fixed bugs in the billing, wallets and channel modules.
+
+# Release v2.48.3
+
+## Local Web UI Improvements
+
+- **Clearer status colors**: success and info colors are now consistent across the web UI and easier to read in both light and dark mode. Error text in dark mode is brighter.
+- **Consistent messages**: error and "nothing here yet" messages look the same on every page.
+- On an agent you can't edit, its Tasks page no longer offers task edit and delete actions.
+
+# Release v2.48.2
+
+## Local Web UI: Dark Mode
+
+- **Light, dark or follow your system**: a new theme switch in the header. By default the web UI follows your operating system's setting.
+
+## Local Web UI: Chat
+
+- **Replies keep going when you leave**: you can switch pages while the Team Lead is answering; the reply keeps generating and is there when you come back.
+- **Code is easier to read**: code blocks in chat and posts are now color-highlighted.
+- **Nothing lost on a failed send**: if a message can't be sent, your text is put back in the message box.
+- Opening a conversation from an agent's Tasks, Activities or Posts page no longer reloads the page, and "New Chat" there starts a fresh conversation.
+- On phones, the back button closes the conversation list, and conversation actions are reachable on touch screens.
+
+## Local Web UI: Agents and Tasks
+
+- **Faster agent form**: a section bar (Basic, LLM, Tools) jumps straight to each part, and a failed save takes you to the first field that needs fixing.
+- Task cards, menus and edit dialogs now look and behave the same on every task page.
+
+## Improvements
+
+- Screenshot checks for the web UI now also cover dark mode and run automatically on every change.
+- Fixed bugs in the web UI chat and task modules.
+
+# Release v2.48.1
+
+## Local Web UI on Phones
+
+- **Chat on small screens**: the conversation list now slides in from the side instead of taking up half the screen. Open it with the button at the top left of the chat or of an agent's Tasks, Activities and Posts pages; it closes by itself when you pick a conversation.
+- **No more wobbly pages**: chat pages on phones no longer scroll as a whole page — only the conversation scrolls, with the message box staying put.
+- **Tidier headers and cards**: chat header buttons shrink to icons on narrow screens, task titles no longer collide with their status badge, and the agent picture controls wrap instead of running off the edge.
+
+## Improvements
+
+- Conversation groups in the sidebar read "Previous 7 days", "Previous 30 days" and "Older".
+- Pressing Escape while renaming a conversation cancels the rename without closing the list.
+- Added automated screenshot checks for the main web UI pages on desktop and phone.
+
+# Release v2.48.0
+
+## Team Ownership
+
+- **Transfer team ownership.** A team now always has exactly one owner, and the owner can hand the team over to another member. The new owner takes over; the previous owner stays on as an admin.
+- **Owner role is protected.** Invitations can no longer grant ownership, and member role changes can't add or remove an owner — transferring is the only way ownership moves.
+- **Free plan follows the team creator.** The "first team is free" rule now counts the teams you created, so transferring a team away doesn't reset it.
+- Scheduled tasks keep running correctly after a team changes hands.
+
+## Publishing
+
+- **Agents become public only through Publish.** Creating or editing an agent can no longer make it public or private directly; use Publish and Unpublish instead, which check your public-agent allowance. Restoring an archived public agent also needs a free public slot.
+
+## A Cleaner Local Web UI
+
+- **Refreshed design**: a calmer neutral palette, consistent page headings, and three shared content widths, so pages no longer jump around when you switch between them. Browser tabs now show the page you're on.
+- **Redesigned chat**: conversations fill the page with a compact header; replies read like a document; multi-line messages with Shift+Enter; copy buttons on replies and code blocks; scrolling up to read history no longer gets interrupted, with a "jump to latest" button.
+- **Better feedback**: a progress bar while pages open, placeholder outlines while lists load, and friendlier error and "page not found" screens.
+- Agent cards show readable tool names, the agent form keeps its Save button in view, and the navigation folds into a menu on narrower screens.
+
+## Improvements
+
+- The team lead's built-in product help is updated for ownership transfer and publishing.
+- Fixed several display issues in chat and navigation.
+
+# Release v2.47.0
+
+## Agent Skills
+
+- **Skills: reusable instructions agents load on demand.** A skill is a named set of instructions — "how we write the weekly report", "our contract review checklist". An agent's instructions list only each skill's name and description; when a task matches, the agent loads the full skill and follows it, so a skill costs almost nothing until it is needed.
+- **Create and edit skills by chatting with the team lead.** A new built-in helper, the skill manager, drafts each skill, reviews it before saving (it refuses content that tries to override platform rules, leak data, embed secrets, or skip confirmation for payments and other irreversible actions), checks for duplicates, and asks you to confirm the final version. You can also paste an existing SKILL.md file.
+- **Assign skills to agents** through the lead or in the agent form. A skill can also be offered to the team lead itself.
+- **View and delete skills on the new Skills page.** Only a skill's author or a team admin can delete it, and a skill still used by an agent can't be deleted — the message names those agents.
+
+## Built-in Product Help
+
+- **The team lead can now answer questions about the platform itself** — how agents, tasks, tools, skills, memory, links, wallets, channels, publishing, credits and team settings work, and where to find things in the app. The help is organized in sections the lead loads only when a question needs them.
+
+## Improvements
+
+- Descriptions shown to agents are tidied into single lines so they can't disturb the surrounding instructions.
+- Clearer error messages when an agent definition file is malformed.
+
+# Release v2.46.0
+
+## Model Catalog
+
+- **Claude Sonnet 5.5** replaces Claude Sonnet 5 on OpenRouter at the same price ($2 in / $10 out per million tokens). Agents on Claude Sonnet move over automatically, and turning thinking off still works.
+- **Kimi K3** now offers adjustable thinking: off, low, high and max. The default drops from max to high, which cuts cost and waiting time on everyday tasks; agents can still choose max.
+- **Qwen3.8 Max** no longer allows thinking to be turned off. Agents that had it off now run at the lightest level instead of failing, and the finer thinking levels are now available.
+- Grok 4.7 on OpenRouter is now charged at xAI's standard rate, matching what OpenRouter bills.
+- **Model ratings refreshed.** The intelligence, speed and price ratings in the model picker now come from public benchmark scores, live throughput and latency measurements, and current prices, so every model is rated on the same scale. Many ratings changed; for example, Claude Sonnet 5.5 and Claude Opus 5.5 are now the only models rated 5 for intelligence.
+
+# Release v2.45.0
+
+## Agent Delegation
+
+- **Continue a conversation with a delegated agent.** When an agent or the team lead hands a task to another agent, the reply now comes back with a conversation id. Passing that id on the next call picks the same conversation back up with its full history, so follow-ups, answers to the agent's questions and corrections no longer need the whole context repeated. Leaving it out starts a fresh conversation, as before. Only the agent that started a delegated conversation, on behalf of the same user, can continue it.
+- **Long delegated tasks stay within context.** A delegated agent working through a long chain of tool calls now condenses its older steps into a progress summary as it goes, instead of letting the context grow until it hits the model's limit. The original task and the most recent steps are always kept intact.
+- The team lead's instructions now explain when to continue a delegated conversation and when to start a new one.
+
+## Improvements
+
+- Conversation history compression keeps a message and the images sent with it together, compresses earlier history and the current task in parallel, and no longer throws away a finished summary when a second one fails.
+- Fixed a case where a delegated task mentioning a clear command could wipe the delegated agent's conversation memory.
+
+# Release v2.44.0
+
+## Model Catalog
+
+- **GPT-6 Sol** and **GPT-6 Luna** replace the GPT-5.6 versions on both OpenAI and OpenRouter, with the same thinking controls. Both are priced at half of their predecessors: Sol at $2 in / $10 out per million tokens, Luna at $0.10 / $0.50. GPT-5.6 Terra stays until OpenAI ships a GPT-6 counterpart.
+- **Claude Opus 5.5** replaces Opus 5 on OpenRouter at a lower price ($4 in / $20 out, cache reads at 5%). Its thinking is always on, so the "off" setting is no longer offered; agents that had it off now run at the lowest effort level.
+- Existing agents move to the new versions automatically.
+
+## Security & Maintenance
+
+- Updated the Python dependencies, including the OpenAI and Anthropic SDKs and the LangChain integrations that carry GPT-6 request handling, plus the frontend packages and Go modules. Vulnerability scans are clean.
+
+# Release v2.43.0
+
+## Model Catalog
+
+- **Grok 4.7** replaces Grok 4.6 on both xAI and OpenRouter. It is xAI's new flagship for coding, agent work and long-context tasks, with the same thinking controls as before. The xAI price is unchanged, and OpenRouter serves it 20% cheaper than before.
+- **MiMo V2.6 Pro** and **MiMo V2.6 Flash** replace the V2.5 models on both OpenRouter and Xiaomi's own API, at the same prices. Pro now accepts images, audio and video in addition to text. Xiaomi retires the V2.5 models on 21 October 2026; agents on them are moved over automatically.
+
 # Release v2.42.0
 
 ## Model Catalog

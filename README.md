@@ -1,58 +1,52 @@
 # IntentKit
 
-<div align="center">
-    <img src="frontend/src/app/icon.svg" alt="IntentKit" width="20%" height="20%"/>
-</div>
-<div align="center">
-    <h3>Your Cloud-Native Agent Team</h3>
-</div>
-<div align="center">
-  <a href="https://opensource.org/licenses/MIT" target="_blank"><img src="https://img.shields.io/pypi/l/intentkit" alt="PyPI - License"></a>
-  <a href="https://pypi.org/project/intentkit/#history" target="_blank"><img src="https://img.shields.io/pypi/v/intentkit" alt="PyPI Version"></a>
-  <a href="https://hub.docker.com/r/crestal/intentkit" target="_blank"><img src="https://img.shields.io/docker/v/crestal/intentkit?label=Docker" alt="Docker"></a>
-  <a href="https://intentcat.com/docs" target="_blank"><img src="https://img.shields.io/badge/docs-intentcat.com-blue" alt="Documentation"></a>
-</div>
+IntentKit runs AI agents that chat, call tools, collaborate and perform scheduled work. The Go server handles HTTP, agent execution, maintenance and Telegram, WeChat, Slack and Lark connections. PostgreSQL holds application state. Redis coordinates replicas and S3-compatible storage holds files.
 
-IntentKit is an open-source, self-hosted cloud agent cluster that manages a collaborative team of AI agents for you.
+## Try it locally
 
-## Why IntentKit
+From the repository root, run `cp .env.example .env`. Set a model provider key in `.env`, for example `OPENROUTER_API_KEY`. Protect the file with `chmod 600 .env`.
 
-Current AI agents generally follow two paths:
+```sh
+docker compose up -d --build
+curl -fsS http://localhost:8000/health
+```
 
-1. **Local-First** (e.g., OpenClaw): These serve as personal assistants or experimental tools. However, they often require expensive hardware and extensive local permissions.
-2. **Cloud-Native**: Similar to modern web apps, these run in the cloud, consume minimal local resources, require zero maintenance, and offer high reliability for completing tasks.
+Open [localhost:3000](http://localhost:3000). The local API has no authentication. Keep the published ports on loopback. Use `docker compose down` to stop the services and retain their volumes.
 
-If you are looking for a robust, cloud-native solution, IntentKit is for you.
+## Deploy on a single server
 
-## Features
+Use Docker Compose 2.24 or later on a server with a DNS name and ports 80 and 443 available. Clone this repository and run the following in its root.
 
-- ☁️ **Cloud-Native:** Ultimate resource efficiency.
-- 🔒 **Secure by Design:** Agents are fundamentally unable to access any of your secret keys.
-- 🤖 **Collaborative AI:** Multiple agents that can call and interact with each other.
-- 🔄 **Out-of-the-Box Ready:** Fully configured and ready to use.
-- 🔗 **Crypto-Friendly:** Optional Web3 and blockchain integrations.
-- 🐦 **Social Media Integration:** Seamlessly connects with social platforms.
-- 🛠️ **Extensible Skill System:** Easily add new capabilities.
+```sh
+cp .env.example deployment/.env
+cd deployment
+chmod 600 .env
+openssl rand -base64 32
+```
 
-## Documentation
+Set `ENCRYPTION_KEYS` to `k1:` followed by the generated key. Back up this key separately. Set `APP_DOMAIN` to the hostname, `TLS_EMAIL` to a contact email, `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` to unique credentials and configure your model provider. Use a separate Compose project for a fresh installation.
 
-Please check out the [Documentation](https://intentcat.com/docs/) before getting started.
+```sh
+docker compose -p intentkit4 up -d --wait
+docker compose -p intentkit4 ps
+```
 
-## Deployment
+Visit your HTTPS domain. Caddy protects the single-user UI, API and static files with Basic Auth. The server polls Telegram. External webhooks need a separate authenticated routing design. To update, back up the database, object storage and configuration, pull the images and rerun the same up command with the same project name.
 
-Read the [Deployment Guide](https://intentcat.com/docs/deployment/) to get started with your setup.
+## Upgrade to v4
 
-## Other Use Cases
+Back up PostgreSQL, object storage and encryption keys. Rehearse `intentkit migrate` against a restored database with the new server before switching traffic. Use an empty database for a fresh installation. Existing Go databases and the v2.42.0 schema are supported. Earlier schemas must first be upgraded to a supported revision using the matching old release. Stop old workers and channel adapters before starting the new server. Keep the previous volumes until you have verified access and message history.
 
-Besides self-deploying IntentKit, you can also use the project in the following ways:
+## Team deployments
 
-- **As a Python Library:** Import and extend IntentKit, or use it to add agent cluster capabilities to your existing projects.
-- **Via API:** Regardless of the deployment method, you can interact with agents from external applications via the built-in API endpoints.
+Run `intentkit -mode team` with your authentication settings and a shared database and Redis instance. The UI in this repository targets one user. The Team UI is maintained separately.
 
-## Contributing
+## Observability
 
-Due to the rapid pace of AI development, we currently do not accept code contributions via Pull Requests. However, submitting feature requests and reporting bugs in the GitHub Issues section is highly appreciated and the best way to contribute.
+To export logs, traces and runtime metrics to Logfire, set `LOGFIRE_TOKEN` to a project write token. The default endpoint is `https://logfire-us.pydantic.dev`. For EU projects set `OTEL_EXPORTER_OTLP_ENDPOINT=https://logfire-eu.pydantic.dev`. Restart the server and check for the service named `intentkit`.
 
-## License
+A standard OTLP/HTTP collector also works. Leave the token unset and configure `OTEL_EXPORTER_OTLP_ENDPOINT` and optional `OTEL_EXPORTER_OTLP_HEADERS`. Leave both endpoint and token unset to disable export. Console logging stays enabled.
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Traces include identifiers, duration, model, token usage and estimated cost. Prompt and response capture is off by default. Enabling `OTEL_CAPTURE_CONTENT=true` can expose personal or sensitive content. Tool arguments and results remain excluded from tool spans.
+
+See [development](DEVELOPMENT.md), [contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).

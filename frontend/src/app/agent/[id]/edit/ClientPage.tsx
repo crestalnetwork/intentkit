@@ -1,10 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter, useParams } from "next/navigation";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { agentApi } from "@/lib/api";
-import { ArrowLeft } from "lucide-react";
 import {
     AgentForm,
     AgentFormValues,
@@ -14,6 +12,8 @@ import {
 import { cleanAgentPayload } from "../../new/formUtils";
 import { toast } from "@/hooks/use-toast";
 import { useAgentSlugRewrite } from "@/hooks/useAgentSlugRewrite";
+import { useToolCatalog } from "@/hooks/useToolCatalog";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 
 export default function EditAgentPage() {
     const router = useRouter();
@@ -42,14 +42,18 @@ export default function EditAgentPage() {
 
     const [values, setValues] = useState<AgentFormValues>({});
 
+    // Seeding also waits for the tool catalog, which maps the agent's tools
+    // onto toolsets (see projectAgentToForm).
+    const { data: toolCatalog, isLoading: isCatalogLoading } = useToolCatalog();
+
     // Seed form state once the agent has loaded (and again if it reloads).
     // Syncing during render — guarded by the last applied source — avoids an
     // effect's extra commit + cascading render.
     const [loadedAgent, setLoadedAgent] = useState<unknown>(undefined);
-    if (loadedAgent !== agent) {
+    if (!isCatalogLoading && loadedAgent !== agent) {
         setLoadedAgent(agent);
         if (agent) {
-            setValues(projectAgentToForm(agent));
+            setValues(projectAgentToForm(agent, toolCatalog));
         }
     }
 
@@ -76,41 +80,33 @@ export default function EditAgentPage() {
         }
     };
 
-    if (isAgentLoading) {
+    if (isAgentLoading || isCatalogLoading) {
         return (
-            <div className="container py-10">
+            <PageContainer>
                 <div className="flex justify-center">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground" />
                 </div>
-            </div>
+            </PageContainer>
         );
     }
 
     if (agentError) {
         return (
-            <div className="container py-10">
-                <div className="text-red-500">
+            <PageContainer>
+                <div className="text-destructive">
                     Error loading data: {(agentError as Error)?.message}
                 </div>
-            </div>
+            </PageContainer>
         );
     }
 
     return (
-        <div className="container py-10 max-w-3xl">
-            <div className="mb-8">
-                <Link
-                    href="/agents"
-                    className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4"
-                >
-                    <ArrowLeft className="mr-2 h-4 w-4" />
-                    Back to Agents
-                </Link>
-                <h1 className="text-3xl font-bold tracking-tight">Edit Agent</h1>
-                <p className="text-muted-foreground mt-2">
-                    Modify your agent configuration.
-                </p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Edit Agent"
+                description="Modify your agent configuration."
+                back={{ href: "/agents", label: "Back to Agents" }}
+            />
 
             <div className="bg-card rounded-lg border shadow-xs p-6">
                 {error && (
@@ -128,6 +124,6 @@ export default function EditAgentPage() {
                     errors={errors}
                 />
             </div>
-        </div>
+        </PageContainer>
     );
 }

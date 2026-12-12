@@ -17,6 +17,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { AutonomousExecution, autonomousApi } from "@/lib/api";
 import type { ChatMessage, ChatMessageToolCall } from "@/types/chat";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, InlineError } from "@/components/features/InlineState";
 
 // Keep polling for a short while after a manual trigger so the new run
 // appears even before its row reports a running status.
@@ -47,7 +49,7 @@ function StatusBadge({ status }: { status: AutonomousExecution["status"] }) {
     return (
       <Badge
         variant="secondary"
-        className="bg-blue-100 text-blue-800 hover:bg-blue-100"
+        className="bg-info/10 text-info hover:bg-info/10"
       >
         <Loader2 className="mr-1 h-3 w-3 animate-spin" />
         Running
@@ -65,7 +67,7 @@ function StatusBadge({ status }: { status: AutonomousExecution["status"] }) {
   return (
     <Badge
       variant="secondary"
-      className="bg-green-100 text-green-800 hover:bg-green-100"
+      className="bg-success/10 text-success hover:bg-success/10"
     >
       <CircleCheck className="mr-1 h-3 w-3" />
       Success
@@ -80,7 +82,7 @@ function ToolCallItem({ call }: { call: ChatMessageToolCall }) {
     <div className="rounded border border-border/60 bg-background/60 p-2">
       <div className="flex items-center gap-2 text-xs font-medium">
         {call.success ? (
-          <CircleCheck className="h-3 w-3 text-green-600" />
+          <CircleCheck className="h-3 w-3 text-success" />
         ) : (
           <CircleX className="h-3 w-3 text-destructive" />
         )}
@@ -355,24 +357,15 @@ export function ExecutionsSection({ taskId }: { taskId: string }) {
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
-            <div key={i} className="h-16 animate-pulse rounded-lg bg-muted" />
+            <Skeleton key={i} className="h-16 rounded-lg" />
           ))}
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-destructive">
-          <p className="font-medium">Error loading runs</p>
-          <p className="mt-1 text-sm">
-            {error instanceof Error ? error.message : "Please try again later."}
-          </p>
-        </div>
+        <InlineError title="Error loading runs" error={error} />
       ) : executions.length === 0 ? (
-        <div className="rounded-lg border border-border p-8 text-center text-muted-foreground">
-          <History className="mx-auto mb-3 h-10 w-10 opacity-20" />
-          <p className="text-sm">
-            No runs yet. The next scheduled run will appear here, or use Run
-            Now to start one.
-          </p>
-        </div>
+        <EmptyState icon={History}>
+          No runs yet. The next scheduled run will appear here, or use Run Now to start one.
+        </EmptyState>
       ) : (
         <div className="space-y-2">
           {executions.map((execution) => (

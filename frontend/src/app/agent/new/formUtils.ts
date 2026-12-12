@@ -12,8 +12,7 @@ import type { AgentFormValues } from "./AgentForm";
  * - "create": drop empties so the server's own defaults apply.
  * - "edit":   keep empties so clearing a field actually clears it.
  *
- * Tool and sub-agent names are de-duplicated either way; the server drops
- * unknown ones (see sanitize_tools).
+ * Toolset and sub-agent names are de-duplicated either way.
  */
 export function cleanAgentPayload(
     values: AgentFormValues,

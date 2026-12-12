@@ -1,0 +1,4 @@
+/* Applied while taking screenshots: hide the Next.js dev-mode indicator. */
+nextjs-portal {
+  display: none !important;
+}

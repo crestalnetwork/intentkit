@@ -62,7 +62,7 @@ function OAuthCallbackInner() {
         {status === "working" && (
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         )}
-        {status === "ok" && <Check className="h-8 w-8 text-green-500" />}
+        {status === "ok" && <Check className="h-8 w-8 text-success" />}
         {status === "error" && <X className="h-8 w-8 text-destructive" />}
         <p className="text-sm text-muted-foreground">{message}</p>
         {status === "error" && (

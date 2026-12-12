@@ -1,9 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
-import { metadataApi } from "@/lib/api";
 import {
     CheckboxField,
     FieldShell,
@@ -14,8 +13,16 @@ import {
 } from "./fields";
 import { ModelSelectField } from "./ModelSelectField";
 import { PictureField } from "./PictureField";
+import { SectionNav } from "./SectionNav";
+import { SkillsField } from "./SkillsField";
 import { StringArrayField } from "./StringArrayField";
-import { ToolCatalog, ToolsField } from "./ToolsField";
+import { ToolsField } from "./ToolsField";
+import { useToolCatalog } from "@/hooks/useToolCatalog";
+import {
+    enabledToolsets,
+    type ToolCatalog,
+    type ToolsetSelection,
+} from "@/lib/toolCatalog";
 
 /**
  * The agent form.
@@ -28,7 +35,8 @@ import { ToolCatalog, ToolsField } from "./ToolsField";
  *
  * The only runtime data still fetched is what genuinely varies per deployment:
  * the LLM list (`/metadata/llms`, inside ModelSelectField) and the toolset
- * catalog (`/metadata/tools`).
+ * catalog (`/metadata/tools`), plus the team's skills (`/skills`) for the
+ * skills picker.
  *
  * Constraints below mirror `AgentUpdate` in intentkit/models/agent/user_input.py.
  * The server is authoritative; these exist to fail fast in the UI.
@@ -45,7 +53,8 @@ export interface AgentFormValues {
     search_internet?: boolean;
     enable_activity?: boolean;
     enable_post?: boolean;
-    tools?: string[];
+    toolsets?: string[];
+    skills?: string[];
     sub_agents?: string[];
     sub_agent_prompt?: string;
 }
@@ -66,7 +75,8 @@ const FORM_KEYS = Object.keys({
     search_internet: 0,
     enable_activity: 0,
     enable_post: 0,
-    tools: 0,
+    toolsets: 0,
+    skills: 0,
     sub_agents: 0,
     sub_agent_prompt: 0,
 } satisfies Record<keyof AgentFormValues, unknown>) as (keyof AgentFormValues)[];
@@ -92,13 +102,24 @@ const LEVEL1_LEVEL2_HEADING = /^(# |## )/m;
 
 const SLUG_PATTERN = /^[a-z]([a-z0-9-]*[a-z0-9])?$/;
 
-export function projectAgentToForm(agent: object): AgentFormValues {
+/**
+ * Project an API agent onto form state.
+ *
+ * Toolsets are read through the tool catalog, which maps the legacy `tools`
+ * of agents that predate toolsets (see enabledToolsets). Without a catalog
+ * the picker cannot render, so the field stays unset and saving leaves the
+ * agent's toolsets alone.
+ */
+export function projectAgentToForm(agent: object, catalog?: ToolCatalog): AgentFormValues {
     const source = agent as Record<string, unknown>;
     const values: Record<string, unknown> = {};
     for (const key of FORM_KEYS) {
-        if (key in source && source[key] !== null) {
+        if (key !== "toolsets" && key in source && source[key] !== null) {
             values[key] = source[key];
         }
+    }
+    if (catalog) {
+        values.toolsets = enabledToolsets(catalog, source as ToolsetSelection);
     }
     return values as AgentFormValues;
 }
@@ -144,6 +165,27 @@ export function validateAgentForm(
     return errors;
 }
 
+type FormSection = { id: string; title: string; fields: (keyof AgentFormValues)[] };
+
+// Form sections in page order, with the fields each one holds.
+const SECTION = {
+    basic: { id: "section-basic", title: "Basic", fields: ["name", "slug", "picture", "description"] },
+    llm: {
+        id: "section-llm",
+        title: "LLM",
+        fields: [
+            "model",
+            "reasoning_effort",
+            "system_prompt",
+            "search_internet",
+            "enable_activity",
+            "enable_post",
+        ],
+    },
+    tools: { id: "section-tools", title: "Tools", fields: ["toolsets", "skills", "sub_agents", "sub_agent_prompt"] },
+} satisfies Record<string, FormSection>;
+const SECTIONS: FormSection[] = Object.values(SECTION);
+
 interface AgentFormProps {
     values: AgentFormValues;
     onChange: (values: AgentFormValues) => void;
@@ -152,7 +194,7 @@ interface AgentFormProps {
     submitLabel: string;
     /** Fields the server refuses to change after creation. */
     readOnlyFields?: (keyof AgentFormValues)[];
-    errors?: Partial<Record<keyof AgentFormValues, string>>;
+    errors: Partial<Record<keyof AgentFormValues, string>>;
 }
 
 export function AgentForm({
@@ -162,15 +204,28 @@ export function AgentForm({
     isSubmitting,
     submitLabel,
     readOnlyFields = [],
-    errors = {},
+    errors,
 }: AgentFormProps) {
-    const { data: catalog, error: toolCatalogError } = useQuery<ToolCatalog>({
-        queryKey: ["tool-catalog"],
-        queryFn: async () => (await metadataApi.getToolCatalog()) as ToolCatalog,
-        staleTime: 60 * 60 * 1000,
-    });
+    const { data: catalog, error: toolCatalogError } = useToolCatalog();
 
     const isReadOnly = (key: keyof AgentFormValues) => readOnlyFields.includes(key);
+
+    // A rejected save may flag a field far from the sticky save button;
+    // bring the first one into view. Pages set `errors` only on submit.
+    useEffect(() => {
+        const first = SECTIONS.flatMap((s) => s.fields).find((f) => errors[f]);
+        if (!first) return;
+        // Field ids sit on the control itself or on a wrapper around it.
+        const field = document.getElementById(first);
+        const control = field?.matches("input, textarea, select, button")
+            ? field
+            : field?.querySelector<HTMLElement>(
+                  "input:not([type=hidden]), textarea, select, button",
+              );
+        control?.focus({ preventScroll: true });
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, [errors]);
+
     const set = <K extends keyof AgentFormValues>(
         key: K,
         value: AgentFormValues[K],
@@ -183,7 +238,14 @@ export function AgentForm({
                 onSubmit();
             }}
         >
-            <Section title="Basic">
+            <SectionNav
+                sections={SECTIONS}
+                invalid={SECTIONS.filter((s) => s.fields.some((f) => errors[f])).map(
+                    (s) => s.id,
+                )}
+            />
+
+            <Section id={SECTION.basic.id} title={SECTION.basic.title}>
                 <TextField
                     id="name"
                     label="Agent Name"
@@ -228,7 +290,7 @@ export function AgentForm({
                 />
             </Section>
 
-            <Section title="LLM">
+            <Section id={SECTION.llm.id} title={SECTION.llm.title}>
                 <FieldShell
                     id="model"
                     label="AI Model"
@@ -288,7 +350,7 @@ export function AgentForm({
                 />
             </Section>
 
-            <Section title="Tools">
+            <Section id={SECTION.tools.id} title={SECTION.tools.title}>
                 {toolCatalogError ? (
                     <p className="mb-4 text-sm text-destructive">
                         Could not load the tool catalog:{" "}
@@ -296,18 +358,31 @@ export function AgentForm({
                     </p>
                 ) : (
                     <FieldShell
-                        id="tools-field"
+                        id="toolsets"
                         label="Tools"
-                        description="List of enabled tool names. Please choose the Agent's tools carefully. Excessive tools will pollute the context and reduce the Agent's intelligence. Only select the necessary tools, and it is best not to exceed 10."
+                        description="Toolsets the agent can use; enabling one gives the agent all of its tools. Choose carefully: excessive tools pollute the context and reduce the Agent's intelligence, so only enable the toolsets it needs."
                     >
                         <ToolsField
-                            value={values.tools}
-                            onChange={(v) => set("tools", v)}
+                            id="toolsets"
+                            value={values.toolsets}
+                            onChange={(v) => set("toolsets", v)}
                             catalog={catalog ?? {}}
                             disabled={isSubmitting}
                         />
                     </FieldShell>
                 )}
+                <FieldShell
+                    id="skills"
+                    label="Skills"
+                    description="Team skills this agent can load on demand. Skills are created and edited by chatting with the team lead."
+                >
+                    <SkillsField
+                        id="skills"
+                        value={values.skills}
+                        onChange={(v) => set("skills", v)}
+                        disabled={isSubmitting}
+                    />
+                </FieldShell>
                 <FieldShell
                     id="sub_agents"
                     label="Sub-Agents"
@@ -332,10 +407,14 @@ export function AgentForm({
                 />
             </Section>
 
-            <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {submitLabel}
-            </Button>
+            {/* Sticky so the save button stays reachable on this long form; the
+                negative margins span the parent card's p-6 padding. */}
+            <div className="sticky bottom-0 z-10 -mx-6 -mb-6 flex justify-end rounded-b-lg border-t bg-card/90 px-6 py-3 backdrop-blur-sm">
+                <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {submitLabel}
+                </Button>
+            </div>
         </form>
     );
 }

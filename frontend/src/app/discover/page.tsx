@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Bot } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DiscoverAgentsPage() {
   const { data: agents, isLoading } = useQuery({
@@ -15,7 +16,11 @@ export default function DiscoverAgentsPage() {
 
   if (isLoading) {
     return (
-      <div className="text-center py-8 text-muted-foreground">Loading...</div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <Skeleton key={i} className="h-[92px] rounded-lg" />
+        ))}
+      </div>
     );
   }
 

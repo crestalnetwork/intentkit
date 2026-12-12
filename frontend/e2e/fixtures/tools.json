@@ -1,0 +1,296 @@
+{
+  "image": {
+    "title": "Image Generation",
+    "description": "Generate images from text prompts using multiple AI providers. Supports GPT, Gemini, Grok, FLUX, and Riverflow models with automatic API fallback to OpenRouter.",
+    "x-tags": [
+      "Media",
+      "AI"
+    ],
+    "x-icon": "/tools/image/image.svg",
+    "tools": {
+      "image_flux_pro": {
+        "title": "FLUX.2 Pro",
+        "description": "Generate images from text prompts using FLUX.2 Pro."
+      },
+      "image_gemini_flash": {
+        "title": "Nano Banana 2",
+        "description": "Generate images from text prompts using Gemini 3.1 Flash (faster, cheaper)."
+      },
+      "image_gemini_flash_lite": {
+        "title": "Nano Banana 2 Lite",
+        "description": "Generate images from text prompts using Gemini 3.1 Flash Lite (fastest, cheapest, 1K resolution only)."
+      },
+      "image_gemini_pro": {
+        "title": "Nano Banana Pro",
+        "description": "Generate images from text prompts using Gemini 3 Pro."
+      },
+      "image_gpt": {
+        "title": "GPT Image 2",
+        "description": "Generate images from text prompts using GPT Image 2."
+      },
+      "image_gpt_mini": {
+        "title": "GPT Image 1 Mini",
+        "description": "Generate images from text prompts using GPT Image 1 Mini (faster, cheaper)."
+      },
+      "image_grok": {
+        "title": "Grok Imagine",
+        "description": "Generate images from text prompts using Grok Imagine Image."
+      },
+      "image_riverflow": {
+        "title": "Riverflow v2 Fast",
+        "description": "Generate images from text prompts using Riverflow v2 Fast."
+      }
+    }
+  },
+  "video": {
+    "title": "Video Generation",
+    "description": "Generate videos from text prompts or images using Seedance and MiniMax models.",
+    "x-tags": [
+      "Media",
+      "AI"
+    ],
+    "x-icon": "/tools/video/video.svg",
+    "tools": {
+      "video_hailuo": {
+        "title": "MiniMax H3",
+        "description": "Generate videos from text prompts or an input image using MiniMax H3. Omni-modal generation with native audio. Up to 2K."
+      },
+      "video_seedance": {
+        "title": "Seedance 2.5",
+        "description": "Generate videos from text prompts or an input image using ByteDance Seedance 2.5. Best for long-form storytelling and reference-based generation. Up to 720p."
+      },
+      "video_seedance_mini": {
+        "title": "Seedance 2.0 Mini",
+        "description": "Generate videos from text prompts or an input image using ByteDance Seedance 2.0 Mini. The cheap, fast option — use it for drafts and quick iteration. Up to 720p."
+      }
+    }
+  },
+  "dexscreener": {
+    "title": "Dexscreener",
+    "description": "Integration with DexScreener API, enabling crypto token pair information",
+    "x-tags": [
+      "Analytics",
+      "DeFi"
+    ],
+    "x-icon": "/tools/dexscreener/dexscreener.png",
+    "x-web3": true,
+    "tools": {
+      "dexscreener_get_pair_info": {
+        "title": "Get Pair Info",
+        "description": "Get detailed trading pair info (price, volume, liquidity, market cap) by chain ID and pair address."
+      },
+      "dexscreener_get_token_pairs": {
+        "title": "Get Token Pairs",
+        "description": "Find all trading pairs for a token by chain ID and token address."
+      },
+      "dexscreener_get_tokens_info": {
+        "title": "Get Tokens Info",
+        "description": "Get trading pair info for multiple tokens (up to 30) by chain ID and addresses."
+      },
+      "dexscreener_search_token": {
+        "title": "Search Token",
+        "description": "Search DexScreener for token pairs by symbol, name, address, or $TICKER. Returns top 25 results sorted by liquidity or volume."
+      }
+    }
+  },
+  "defillama": {
+    "title": "DeFiLlama",
+    "description": "Integration with DeFi Llama API providing comprehensive decentralized finance data including token prices, protocol TVL, DEX volumes, and stablecoin metrics",
+    "x-tags": [
+      "Analytics",
+      "DeFi"
+    ],
+    "x-icon": "/tools/defillama/defillama.jpeg",
+    "x-web3": true,
+    "tools": {
+      "defillama_fetch_batch_historical_prices": {
+        "title": "Fetch Batch Historical Prices",
+        "description": "Fetch historical prices for multiple tokens at multiple timestamps via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_block": {
+        "title": "Fetch Block",
+        "description": "Fetch current block height and timestamp for a chain via DefiLlama."
+      },
+      "defillama_fetch_chain_historical_tvl": {
+        "title": "Fetch Chain Historical TVL",
+        "description": "Fetch historical TVL for a specific chain via DefiLlama."
+      },
+      "defillama_fetch_chains": {
+        "title": "Fetch Chains",
+        "description": "Fetch current TVL for all chains tracked by DefiLlama."
+      },
+      "defillama_fetch_current_prices": {
+        "title": "Fetch Current Prices",
+        "description": "Fetch current token prices via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_dex_overview": {
+        "title": "Fetch DEX Overview",
+        "description": "Fetch DEX volume overview from DefiLlama with totals, changes, and per-protocol data."
+      },
+      "defillama_fetch_dex_summary": {
+        "title": "Fetch DEX Summary",
+        "description": "Fetch summary data for a specific DEX protocol via DefiLlama."
+      },
+      "defillama_fetch_fees_overview": {
+        "title": "Fetch Fees Overview",
+        "description": "Fetch protocol fees overview from DefiLlama, including totals, changes, and per-protocol breakdowns."
+      },
+      "defillama_fetch_first_price": {
+        "title": "Fetch First Price",
+        "description": "Fetch the earliest recorded price for tokens via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_historical_prices": {
+        "title": "Fetch Historical Prices",
+        "description": "Fetch token prices at a specific timestamp via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_options_overview": {
+        "title": "Fetch Options Overview",
+        "description": "Fetch options protocols overview from DefiLlama with volumes, changes, and per-protocol data."
+      },
+      "defillama_fetch_pool_chart": {
+        "title": "Fetch Pool Chart",
+        "description": "Fetch historical TVL and APY chart data for a yield pool via DefiLlama."
+      },
+      "defillama_fetch_pools": {
+        "title": "Fetch Pools",
+        "description": "Fetch all yield pools from DefiLlama with TVL, APY, and risk data."
+      },
+      "defillama_fetch_price_chart": {
+        "title": "Fetch Price Chart",
+        "description": "Fetch 24h price chart data for tokens via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_price_percentage": {
+        "title": "Fetch Price Percentage",
+        "description": "Fetch 24h price percentage changes for tokens via DefiLlama. Token format: 'chain:address' or 'coingecko:id'."
+      },
+      "defillama_fetch_protocol": {
+        "title": "Fetch Protocol",
+        "description": "Fetch detailed protocol info from DefiLlama including TVL, tokens, chains, and metadata. Provide protocol slug (e.g. 'aave')."
+      },
+      "defillama_fetch_protocol_tvl": {
+        "title": "Fetch Protocol Current TVL",
+        "description": "Fetch current TVL for a DeFi protocol via DefiLlama. Provide protocol slug (e.g. 'aave')."
+      },
+      "defillama_fetch_protocols": {
+        "title": "Fetch Protocols",
+        "description": "Fetch all DeFi protocols tracked by DefiLlama with TVL, chain, and metadata."
+      },
+      "defillama_fetch_stablecoin_chains": {
+        "title": "Fetch Stablecoin Chains",
+        "description": "Fetch stablecoin distribution across all chains via DefiLlama."
+      },
+      "defillama_fetch_stablecoin_charts": {
+        "title": "Fetch Stablecoin Charts",
+        "description": "Fetch historical circulating supply for a stablecoin via DefiLlama. Optionally filter by chain."
+      },
+      "defillama_fetch_stablecoin_prices": {
+        "title": "Fetch Stablecoin Prices",
+        "description": "Fetch current stablecoin prices via DefiLlama."
+      },
+      "defillama_fetch_stablecoins": {
+        "title": "Fetch Stablecoins",
+        "description": "Fetch all stablecoins data from DefiLlama including supply, prices, and peg info."
+      },
+      "defillama_fetch_total_historical_tvl": {
+        "title": "Fetch Historical TVL",
+        "description": "Fetch historical aggregate TVL across all chains via DefiLlama."
+      }
+    }
+  },
+  "polymarket": {
+    "title": "Polymarket",
+    "description": "Integration with Polymarket prediction market for browsing markets, checking prices, and trading outcome tokens",
+    "x-tags": [
+      "Crypto",
+      "Analytics"
+    ],
+    "x-icon": "/tools/polymarket/polymarket.png",
+    "x-web3": true,
+    "tools": {
+      "polymarket_cancel_order": {
+        "title": "Cancel Order",
+        "description": "Cancel orders on Polymarket. Either provide an order_id to cancel a specific order, or set cancel_all=true to cancel all open orders."
+      },
+      "polymarket_get_market": {
+        "title": "Get Market",
+        "description": "Get detailed information about a specific Polymarket prediction market. Provide a condition_id or slug. Returns market description, current probabilities for each outcome, token IDs needed for trading, volume, liquidity, and resolution details."
+      },
+      "polymarket_get_orderbook": {
+        "title": "Get Orderbook",
+        "description": "Get the order book (bids and asks) for a Polymarket outcome token. Shows current buy and sell orders with prices and sizes. Also returns best bid, best ask, spread, and last trade price."
+      },
+      "polymarket_get_orders": {
+        "title": "Get Orders",
+        "description": "Get open orders on Polymarket. Optionally filter by market condition_id. Shows order details including side, price, size, and status."
+      },
+      "polymarket_get_positions": {
+        "title": "Get Positions",
+        "description": "Get current Polymarket positions (holdings). Shows all outcome tokens held with quantities and current market values."
+      },
+      "polymarket_get_price_history": {
+        "title": "Get Price History",
+        "description": "Get historical price data for a Polymarket outcome token. Returns time-series data showing how the probability has changed. Useful for analyzing trends and making informed trading decisions."
+      },
+      "polymarket_get_trades": {
+        "title": "Get Trades",
+        "description": "Get trade history on Polymarket. Shows executed trades with prices, sizes, and timestamps. Optionally filter by market."
+      },
+      "polymarket_place_order": {
+        "title": "Place Order",
+        "description": "Place a limit order to buy or sell Polymarket outcome tokens. Specify the token_id, side (BUY/SELL), price (0-1), and size. Price represents the probability - e.g. price=0.60 means you pay $0.60 per share. If the outcome resolves YES, each share pays $1. IMPORTANT: Ensure you have sufficient USDC balance on Polygon."
+      },
+      "polymarket_search_markets": {
+        "title": "Search Markets",
+        "description": "Search Polymarket prediction markets by keyword or tag. Returns market titles, current probabilities, and trading volumes. Use this to discover markets on topics of interest."
+      }
+    }
+  },
+  "cn_stock": {
+    "title": "China A-Share",
+    "description": "Real-time and historical market data for Chinese A-shares (Shanghai/Shenzhen/Beijing) backed by the akshare library — quotes, K-lines, indices, boards, capital flow, news, announcements, financials, and trading-day calendar.",
+    "x-tags": [
+      "Analytics",
+      "Stocks",
+      "China"
+    ],
+    "x-icon": "/tools/cn_stock/cn_stock.svg",
+    "tools": {
+      "cn_stock_get_announcement": {
+        "title": "Get Announcement",
+        "description": "Get the day's listed-company announcements (财报、重大事项、增持减持、停复牌等). Use to surface material disclosures that may move stock prices."
+      },
+      "cn_stock_get_board": {
+        "title": "Get Board",
+        "description": "Get a snapshot of industry or concept boards, sorted by intraday percentage change. Use to identify hot sectors and rotation. Returns top gainers and top losers."
+      },
+      "cn_stock_get_capital_flow": {
+        "title": "Get Capital Flow",
+        "description": "Get net capital inflow / outflow data. For an individual stock returns recent main / retail / institutional flows; for the whole market returns aggregate north-bound and main-fund flows. Use to gauge smart-money positioning."
+      },
+      "cn_stock_get_financials": {
+        "title": "Get Financials",
+        "description": "Get key financial metrics (EPS, ROE, profit, revenue, margins, growth) for an A-share by reporting period. Use for fundamental analysis and trend tracking."
+      },
+      "cn_stock_get_index": {
+        "title": "Get Index",
+        "description": "Get spot value (and optional 30-day history) for major Chinese stock indices such as 上证指数, 深证成指, 创业板指, 沪深300. Use to gauge overall market direction."
+      },
+      "cn_stock_get_kline": {
+        "title": "Get K-Line",
+        "description": "Get historical K-line bars (open/high/low/close/volume) for a single A-share. Forward-adjusted (qfq) by default. Use for trend, volatility and pattern analysis."
+      },
+      "cn_stock_get_news": {
+        "title": "Get News",
+        "description": "Get recent news for a specific A-share or top macro financial headlines. Use for sentiment context before deeper analysis."
+      },
+      "cn_stock_get_quote": {
+        "title": "Get Quote",
+        "description": "Get real-time spot quote for one or more A-share stocks. Returns price, change %, volume, turnover, P/E, P/B, and market cap. Use 6-digit codes such as '600519' or '000001'."
+      },
+      "cn_stock_is_trading_day": {
+        "title": "Is Trading Day",
+        "description": "Check whether a given date is an A-share trading day (excludes weekends and Chinese stock-market holidays). Always call this at the start of a scheduled task before doing further analysis — cron triggers do not skip holidays."
+      }
+    }
+  }
+}

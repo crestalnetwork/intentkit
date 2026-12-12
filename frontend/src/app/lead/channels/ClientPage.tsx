@@ -10,20 +10,17 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ChatSidebar } from "@/components/features/ChatSidebar";
-import { leadApi } from "@/lib/api";
+import { ChatLayout, ChatLayoutMain, ChatSidebarTrigger } from "@/components/features/chat/ChatLayout";
+import { leadApi, leadChatSession } from "@/lib/api";
+import { useChatThreads } from "@/hooks/useChatThreads";
 import {
   channelApi,
   type TeamChannel,
-  type TelegramStatus,
   type WechatQrStatusResponse,
 } from "@/lib/api";
-import { LEAD_AGENT_ID, buildExtraNavLinks } from "../constants";
-
-function buildLeadThreadPath(threadId?: string | null) {
-  if (!threadId) return "/lead";
-  const params = new URLSearchParams({ thread: threadId });
-  return `/lead?${params.toString()}`;
-}
+import { LEAD_AGENT_ID, buildLeadThreadPath, buildExtraNavLinks } from "../constants";
+import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 
 export default function ChannelsPage() {
   const router = useRouter();
@@ -44,15 +41,9 @@ export default function ChannelsPage() {
     [defaultChannelInfo],
   );
 
-  // Load threads for the sidebar
-  const {
-    data: threads = [],
-    isLoading: isLoadingThreads,
-    refetch: refetchThreads,
-  } = useQuery({
-    queryKey: ["leadChats"],
-    queryFn: () => leadApi.listChats(),
-  });
+  // Sidebar data
+  const { threads, isLoadingThreads, updateTitle, deleteThread } =
+    useChatThreads(leadChatSession);
 
   const handleSelectThread = useCallback(
     (threadId: string) => {
@@ -65,47 +56,37 @@ export default function ChannelsPage() {
     router.push("/lead?new=true");
   }, [router]);
 
-  const handleUpdateTitle = useCallback(
-    async (threadId: string, title: string) => {
-      await leadApi.updateChatSummary(threadId, title);
-      await refetchThreads();
-    },
-    [refetchThreads],
-  );
-
-  const handleDeleteThread = useCallback(
-    async (threadId: string) => {
-      await leadApi.deleteChat(threadId);
-      await refetchThreads();
-    },
-    [refetchThreads],
-  );
 
   const telegramChannel = channels.find((c) => c.channel_type === "telegram");
   const wechatChannel = channels.find((c) => c.channel_type === "wechat");
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)]">
-      {/* Sidebar */}
-      <ChatSidebar
-        agentId={LEAD_AGENT_ID}
-        activeTab="chat"
-        threads={threads}
-        currentThreadId={null}
-        isNewThread={false}
-        onSelectThread={handleSelectThread}
-        onNewThread={handleNewThread}
-        onUpdateTitle={handleUpdateTitle}
-        onDeleteThread={handleDeleteThread}
-        isLoading={isLoadingThreads}
-        hideNavLinks
-        extraNavLinks={extraNavLinks}
-      />
-
-      {/* Main Content */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-2xl mx-auto space-y-6">
-          <h1 className="text-2xl font-bold">Channels</h1>
+    <ChatLayout
+      sidebar={
+        <ChatSidebar
+          agentId={LEAD_AGENT_ID}
+          activeTab="chat"
+          threads={threads}
+          currentThreadId={null}
+          isNewThread={false}
+          onSelectThread={handleSelectThread}
+          onNewThread={handleNewThread}
+          onUpdateTitle={updateTitle}
+          onDeleteThread={deleteThread}
+          isLoading={isLoadingThreads}
+          hideNavLinks
+          extraNavLinks={extraNavLinks}
+        />
+      }
+    >
+      <ChatLayoutMain>
+        <PageContainer className="space-y-6">
+          <PageHeader
+            mobileLeading={<ChatSidebarTrigger />}
+            title="Channels"
+            description="Chat with your lead from Telegram or WeChat."
+            className="mb-2"
+          />
 
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
@@ -117,9 +98,9 @@ export default function ChannelsPage() {
               <WechatCard channel={wechatChannel} />
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </PageContainer>
+      </ChatLayoutMain>
+    </ChatLayout>
   );
 }
 
@@ -141,7 +122,7 @@ function TelegramCard({ channel }: { channel?: TeamChannel }) {
   const queryClient = useQueryClient();
   const [token, setToken] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyToClipboard(2000);
 
   const isConnected = !!channel && channel.enabled;
 
@@ -187,9 +168,7 @@ function TelegramCard({ channel }: { channel?: TeamChannel }) {
 
   const handleCopyCode = async () => {
     if (!telegramStatus?.verification_code) return;
-    await navigator.clipboard.writeText(telegramStatus.verification_code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    await copy(telegramStatus.verification_code);
   };
 
   return (
@@ -230,7 +209,7 @@ function TelegramCard({ channel }: { channel?: TeamChannel }) {
                     onClick={handleCopyCode}
                   >
                     {copied ? (
-                      <Check className="h-3.5 w-3.5 text-green-500" />
+                      <Check className="h-3.5 w-3.5 text-success" />
                     ) : (
                       <Copy className="h-3.5 w-3.5" />
                     )}
@@ -488,7 +467,7 @@ function WechatCard({ channel }: { channel?: TeamChannel }) {
 
             {state.step === "scanned" && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Check className="h-4 w-4 text-green-500" />
+                <Check className="h-4 w-4 text-success" />
                 Scanned! Confirming...
               </div>
             )}

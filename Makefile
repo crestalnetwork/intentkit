@@ -1,7 +1,16 @@
-.PHONY: mcp lint format
+.PHONY: lint format test build
 
-mcp:
-	uv run scripts/scaffold_mcp_tools.py
+format:
+	cd server && go fmt ./...
 
 lint:
-	uv run ruff format && uv run ruff check --fix
+	cd server && test -z "$$(gofmt -l .)" && go vet ./...
+	cd frontend && npm run lint && npm run typecheck
+
+test:
+	cd server && go test -race ./...
+	cd frontend && npm test
+
+build:
+	cd server && CGO_ENABLED=0 go build -trimpath ./cmd/intentkit
+	cd frontend && npm run build

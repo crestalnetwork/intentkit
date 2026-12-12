@@ -1,3 +1,4 @@
+import type { ChatSessionApi } from "@/lib/chatSession";
 import type {
   ChatMessage,
   ChatMessagesResponse,
@@ -6,6 +7,7 @@ import type {
 } from "@/types/chat";
 import type { AgentResponse } from "@/types/agent";
 import type { MemorySummary } from "@/types/memory";
+import type { TeamSkillDetail, TeamSkillWithUsage } from "@/types/skill";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
 
@@ -61,7 +63,7 @@ export const agentApi = {
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(
-        errorData.detail || `Failed to create agent: ${response.statusText}`,
+        errorData.msg || errorData.detail || `Failed to create agent: ${response.statusText}`,
       );
     }
     return response.json();
@@ -107,7 +109,7 @@ export const agentApi = {
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(
-        errorData.detail || `Failed to update agent: ${response.statusText}`,
+        errorData.msg || errorData.detail || `Failed to update agent: ${response.statusText}`,
       );
     }
     return response.json();
@@ -449,6 +451,22 @@ export const chatApi = {
     return response.json();
   },
 };
+
+// Chat endpoints of one agent, bound for useChatSession.
+export function agentChatSession(agentId: string): ChatSessionApi {
+  return {
+    threadsKey: ["chats", agentId],
+    listChats: () => chatApi.listChats(agentId),
+    listMessages: (chatId) => chatApi.listMessages(agentId, chatId),
+    createChat: (firstMessage) => chatApi.createChat(agentId, undefined, firstMessage),
+    sendMessageStream: (chatId, message, signal) =>
+      chatApi.sendMessageStream(agentId, chatId, message, signal),
+    cancelGeneration: (chatId) => chatApi.cancelGeneration(agentId, chatId),
+    updateChatSummary: (chatId, summary) =>
+      chatApi.updateChatSummary(agentId, chatId, summary),
+    deleteChat: (chatId) => chatApi.deleteChat(agentId, chatId),
+  };
+}
 
 /**
  * Lead Chat API functions
@@ -882,6 +900,19 @@ export const leadApi = {
   },
 };
 
+// Chat endpoints of the lead, bound for useChatSession.
+export const leadChatSession: ChatSessionApi = {
+  threadsKey: ["leadChats"],
+  listChats: () => leadApi.listChats(),
+  listMessages: (chatId) => leadApi.listMessages(chatId),
+  createChat: (firstMessage) => leadApi.createChat(undefined, firstMessage),
+  sendMessageStream: (chatId, message, signal) =>
+    leadApi.sendMessageStream(chatId, message, signal),
+  cancelGeneration: (chatId) => leadApi.cancelGeneration(chatId),
+  updateChatSummary: (chatId, summary) => leadApi.updateChatSummary(chatId, summary),
+  deleteChat: (chatId) => leadApi.deleteChat(chatId),
+};
+
 /**
  * Helper type for streaming state
  */
@@ -1183,9 +1214,7 @@ export const autonomousApi = {
    * Create a new autonomous task
    * POST /autonomous
    */
-  async createTask(
-    data: Omit<AutonomousTask, "id" | "chat_id">,
-  ): Promise<AutonomousTask> {
+  async createTask(data: Partial<AutonomousTask>): Promise<AutonomousTask> {
     const response = await fetch(`${API_BASE}/autonomous`, {
       method: "POST",
       headers: {
@@ -1408,5 +1437,50 @@ export const memoryApi = {
       throw new Error(`Failed to fetch memories: ${response.statusText}`);
     }
     return response.json();
+  },
+};
+
+/**
+ * Skill API functions — view and delete only: skills are created and edited
+ * through the team lead's skill-manager, never from the web.
+ */
+export const skillApi = {
+  async list(): Promise<TeamSkillWithUsage[]> {
+    const response = await fetch(`${API_BASE}/skills`);
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData.msg || `Failed to fetch skills: ${response.statusText}`,
+      );
+    }
+    return response.json();
+  },
+
+  async get(name: string): Promise<TeamSkillDetail> {
+    const response = await fetch(
+      `${API_BASE}/skills/${encodeURIComponent(name)}`,
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData.msg || `Failed to fetch skill: ${response.statusText}`,
+      );
+    }
+    return response.json();
+  },
+
+  /** Refused with 409 SkillInUse while an agent uses the skill; the server
+   * message names those agents and is surfaced as the error message. */
+  async delete(name: string): Promise<void> {
+    const response = await fetch(
+      `${API_BASE}/skills/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData.msg || `Failed to delete skill: ${response.statusText}`,
+      );
+    }
   },
 };

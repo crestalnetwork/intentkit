@@ -34,6 +34,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import type { ChatThread } from "@/types/chat";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useChatSidebar } from "@/components/features/chat/ChatLayout";
 
 interface ExtraNavLink {
   href: string;
@@ -63,10 +66,36 @@ type ThreadGroupKey = "today" | "yesterday" | "7days" | "30days" | "more";
 const THREAD_GROUPS: Array<{ key: ThreadGroupKey; label: string }> = [
   { key: "today", label: "Today" },
   { key: "yesterday", label: "Yesterday" },
-  { key: "7days", label: "7days" },
-  { key: "30days", label: "30days" },
-  { key: "more", label: "More" },
+  { key: "7days", label: "Previous 7 days" },
+  { key: "30days", label: "Previous 30 days" },
+  { key: "more", label: "Older" },
 ];
+
+interface SidebarNavLinkProps {
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}
+
+function SidebarNavLink({ href, icon: Icon, label, active, onClick }: SidebarNavLinkProps) {
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors",
+        active
+          ? "bg-primary/10 text-primary font-medium"
+          : "hover:bg-muted text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <Icon className="h-4 w-4" />
+      {label}
+    </Link>
+  );
+}
 
 export function ChatSidebar({
   agentId,
@@ -85,6 +114,7 @@ export function ChatSidebar({
   extraNavLinks,
 }: ChatSidebarProps) {
   const pathname = usePathname();
+  const sidebar = useChatSidebar();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -185,12 +215,17 @@ export function ChatSidebar({
     return groups;
   }, [threads]);
 
-  return (
-    <div className="w-64 border-r bg-muted/30 flex flex-col h-full">
+  const closeDrawer = () => sidebar.setOpen(false);
+
+  const body = (
+    <>
       {/* New Chat Button */}
       <div className="p-3">
         <Button
-          onClick={onNewThread}
+          onClick={() => {
+            closeDrawer();
+            onNewThread();
+          }}
           className="w-full justify-start gap-2"
           variant="outline"
         >
@@ -204,19 +239,14 @@ export function ChatSidebar({
         <>
           <div className="px-3 pb-3 space-y-1">
             {extraNavLinks.map((link) => (
-              <Link
+              <SidebarNavLink
                 key={link.href}
                 href={link.href}
-                className={cn(
-                  "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors",
-                  pathname === link.href
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <link.icon className="h-4 w-4" />
-                {link.label}
-              </Link>
+                icon={link.icon}
+                label={link.label}
+                active={pathname === link.href}
+                onClick={closeDrawer}
+              />
             ))}
           </div>
           <div className="border-t mx-3 mb-2" />
@@ -227,45 +257,30 @@ export function ChatSidebar({
       {!hideNavLinks && (
         <>
           <div className="px-3 pb-3 space-y-1">
-            <Link
+            <SidebarNavLink
               href={`/agent/${agentId}/tasks`}
-              className={cn(
-                "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors",
-                activeTab === "tasks"
-                  ? "bg-primary/10 text-primary font-medium"
-                  : "hover:bg-muted text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <ListTodo className="h-4 w-4" />
-              Tasks
-            </Link>
+              icon={ListTodo}
+              label="Tasks"
+              active={activeTab === "tasks"}
+              onClick={closeDrawer}
+            />
             {enableActivity && (
-              <Link
+              <SidebarNavLink
                 href={`/agent/${agentId}/activities`}
-                className={cn(
-                  "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors",
-                  activeTab === "activities"
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Activity className="h-4 w-4" />
-                Activities
-              </Link>
+                icon={Activity}
+                label="Activities"
+                active={activeTab === "activities"}
+                onClick={closeDrawer}
+              />
             )}
             {enablePost && (
-              <Link
+              <SidebarNavLink
                 href={`/agent/${agentId}/posts`}
-                className={cn(
-                  "flex items-center gap-2 px-3 py-2 rounded-md text-sm transition-colors",
-                  activeTab === "posts"
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <FileText className="h-4 w-4" />
-                Posts
-              </Link>
+                icon={FileText}
+                label="Posts"
+                active={activeTab === "posts"}
+                onClick={closeDrawer}
+              />
             )}
           </div>
 
@@ -279,7 +294,7 @@ export function ChatSidebar({
         {isLoading ? (
           <div className="p-4 space-y-2">
             {[...Array(3)].map((_, i) => (
-              <div key={i} className="h-12 bg-muted animate-pulse rounded-md" />
+              <Skeleton key={i} className="h-12" />
             ))}
           </div>
         ) : threads.length === 0 && !isNewThread ? (
@@ -357,9 +372,11 @@ export function ChatSidebar({
                       ) : (
                         <>
                           <div
-                            className="relative flex-1 min-w-0"
+                            // Without hover the actions button is always shown.
+                            className="relative flex-1 min-w-0 [@media(hover:none)]:pr-8"
                             onClick={() => {
                               setTooltipThreadId(null);
+                              closeDrawer();
                               onSelectThread(thread.id);
                             }}
                           >
@@ -383,13 +400,14 @@ export function ChatSidebar({
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="absolute right-2 top-1/2 h-6 w-6 -translate-y-1/2 bg-background/80 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto"
+                                className="absolute right-2 top-1/2 h-6 w-6 -translate-y-1/2 bg-background/80 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setTooltipThreadId(null);
                                 }}
                               >
                                 <MoreVertical className="h-3 w-3" />
+                                <span className="sr-only">Thread actions</span>
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -417,6 +435,27 @@ export function ChatSidebar({
         )}
       </div>
 
+    </>
+  );
+
+  return (
+    <>
+      <aside className="flex h-full w-64 shrink-0 flex-col border-r bg-muted/30">
+        {body}
+      </aside>
+      <Sheet open={sidebar.open} onOpenChange={sidebar.setOpen}>
+        <SheetContent
+          side="left"
+          className="md:hidden"
+          // Escape while renaming cancels the rename, not the drawer.
+          onEscapeKeyDown={(e) => editingId && e.preventDefault()}
+        >
+          <SheetTitle className="px-4 pt-4 text-sm font-semibold">Chats</SheetTitle>
+          <SheetDescription className="sr-only">Chat threads and pages</SheetDescription>
+          {body}
+        </SheetContent>
+      </Sheet>
+
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
         <AlertDialogContent>
@@ -438,7 +477,6 @@ export function ChatSidebar({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-    </div>
+    </>
   );
 }

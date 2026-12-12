@@ -1,10 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { agentApi } from "@/lib/api";
-import { ArrowLeft } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 import {
     AgentForm,
     AgentFormValues,
@@ -45,20 +44,12 @@ export default function NewAgentPage() {
     };
 
     return (
-        <div className="container py-10 max-w-3xl">
-            <div className="mb-8">
-                <Link
-                    href="/agents"
-                    className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4"
-                >
-                    <ArrowLeft className="mr-2 h-4 w-4" />
-                    Back to Agents
-                </Link>
-                <h1 className="text-3xl font-bold tracking-tight">Create New Agent</h1>
-                <p className="text-muted-foreground mt-2">
-                    Configure your new autonomous agent.
-                </p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Create New Agent"
+                description="Configure your new autonomous agent."
+                back={{ href: "/agents", label: "Back to Agents" }}
+            />
 
             <div className="bg-card rounded-lg border shadow-xs p-6">
                 {error && (
@@ -75,6 +66,6 @@ export default function NewAgentPage() {
                     errors={errors}
                 />
             </div>
-        </div>
+        </PageContainer>
     );
 }

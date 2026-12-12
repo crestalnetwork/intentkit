@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { Bell, Bot } from "lucide-react";
 import { activityApi } from "@/lib/api";
-import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import Link from "next/link";
 import { getImageUrl } from "@/lib/utils";
 import { LinkCard } from "@/components/features/LinkCard";
 import { PostCard } from "@/components/features/PostCard";
+import { EmptyState, InlineError } from "@/components/features/InlineState";
 
 interface TimelineProps {
     agentId?: string;
@@ -32,9 +33,7 @@ export function Timeline({ agentId, agentPicture }: TimelineProps) {
         return (
             <div className="space-y-4">
                 {[1, 2, 3].map((i) => (
-                    <Card key={i} className="animate-pulse">
-                        <CardHeader className="h-20 bg-muted/50" />
-                    </Card>
+                    <Skeleton key={i} className="h-20 rounded-lg" />
                 ))}
             </div>
         );
@@ -42,22 +41,19 @@ export function Timeline({ agentId, agentPicture }: TimelineProps) {
 
     if (error) {
         return (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-center text-destructive">
-                <p className="font-medium">Error loading timeline</p>
-                <Button variant="link" onClick={() => refetch()} className="mt-2">
+            <InlineError title="Error loading timeline" error={error}>
+                <Button variant="link" onClick={() => refetch()}>
                     Try Again
                 </Button>
-            </div>
+            </InlineError>
         );
     }
 
     if (!activities?.length) {
         return (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-                <Bell className="mb-4 h-12 w-12 opacity-20" />
-                <h3 className="text-lg font-semibold">No activities yet</h3>
-                <p className="text-sm">Activities from your agents will appear here.</p>
-            </div>
+            <EmptyState icon={Bell} title="No activities yet">
+                Activities from your agents will appear here.
+            </EmptyState>
         );
     }
 

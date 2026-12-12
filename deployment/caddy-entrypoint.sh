@@ -1,5 +1,6 @@
 #!/bin/sh
-# Generate Caddyfile with optional basic auth, then start Caddy.
+set -eu
+: "${BASIC_AUTH_USER:?required}" "${BASIC_AUTH_PASSWORD:?required}"
 
 GENERATED="/tmp/Caddyfile"
 
@@ -11,7 +12,7 @@ GENERATED="/tmp/Caddyfile"
   # Add basicauth block if credentials are provided
   if [ -n "$BASIC_AUTH_USER" ] && [ -n "$BASIC_AUTH_PASSWORD" ]; then
     HASH=$(caddy hash-password --plaintext "$BASIC_AUTH_PASSWORD")
-    echo "	basicauth * {"
+    echo "	basic_auth * {"
     # Use printf to avoid shell interpretation of $ in bcrypt hash
     printf '		%s %s\n' "$BASIC_AUTH_USER" "$HASH"
     echo "	}"

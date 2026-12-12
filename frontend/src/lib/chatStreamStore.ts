@@ -6,6 +6,8 @@ import type { ChatMessage } from "@/types/chat";
 export type StreamStatus = "active" | "done" | "error" | "cancelled";
 
 export type StreamSnapshot = {
+  // Distinguishes a new stream in the same thread from the one it replaced.
+  sessionId: number;
   messages: ChatMessage[];
   status: StreamStatus;
   error?: Error;
@@ -19,6 +21,7 @@ type Session = {
 type Listener = (snapshot: StreamSnapshot | null) => void;
 
 const sessions = new Map<string, Session>();
+let nextSessionId = 1;
 const listeners = new Map<string, Set<Listener>>();
 
 // Keep finished sessions around briefly so a remounting component can still
@@ -38,11 +41,7 @@ function getOrCreateListeners(key: string): Set<Listener> {
 function readSnapshot(key: string): StreamSnapshot | null {
   const session = sessions.get(key);
   if (!session) return null;
-  return {
-    messages: [...session.snapshot.messages],
-    status: session.snapshot.status,
-    error: session.snapshot.error,
-  };
+  return { ...session.snapshot, messages: [...session.snapshot.messages] };
 }
 
 function notify(key: string) {
@@ -72,14 +71,11 @@ export function startChatStream(
   }
 
   const controller = new AbortController();
-  // Subscribers rely on two invariants of the session lifecycle: within a
-  // session the messages array only ever grows (the push below is the sole
-  // mutation), and a replacing session notifies with an empty array before
-  // its first message. The chat page's stream cursor infers session
-  // replacement from a length shrink — keep both if you change this.
+  // Within a session the messages array only ever grows (the push below is
+  // the sole mutation); subscribers keep a cursor into it per sessionId.
   const session: Session = {
     controller,
-    snapshot: { messages: [], status: "active" },
+    snapshot: { sessionId: nextSessionId++, messages: [], status: "active" },
   };
   sessions.set(key, session);
   notify(key);

@@ -33,7 +33,7 @@ const toastVariants = cva(
         destructive:
           "destructive group border-destructive bg-destructive text-destructive-foreground",
         success:
-          "border-green-500 bg-green-50 text-green-900 dark:bg-green-950 dark:text-green-50",
+          "border-success/50 bg-[color-mix(in_oklab,var(--color-success)_10%,var(--color-background))] text-foreground",
       },
     },
     defaultVariants: {

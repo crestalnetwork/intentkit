@@ -29,10 +29,10 @@ services:
       frontend:
         condition: service_healthy
     environment:
-      - APP_DOMAIN=${APP_DOMAIN}
-      - TLS_EMAIL=${TLS_EMAIL}
-      - BASIC_AUTH_USER=${BASIC_AUTH_USER}
-      - BASIC_AUTH_PASSWORD=${BASIC_AUTH_PASSWORD}
+      - APP_DOMAIN=${APP_DOMAIN:?required}
+      - TLS_EMAIL=${TLS_EMAIL:?required}
+      - BASIC_AUTH_USER=${BASIC_AUTH_USER:?required}
+      - BASIC_AUTH_PASSWORD=${BASIC_AUTH_PASSWORD:?required}
     entrypoint: /entrypoint.sh
     ports:
       - "80:80"
@@ -70,103 +70,43 @@ services:
       retries: 5
 
   api:
-    image: ghcr.io/crestalnetwork/intentkit:latest
+    image: ghcr.io/crestalnetwork/intentkit-server:latest
+    command: ["-mode", "local"]
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    env_file: .env
+      rustfs:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: intentkit
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      AWS_S3_ENDPOINT_URL: http://rustfs:9000
+      AWS_S3_ACCESS_KEY_ID: minioadmin
+      AWS_S3_SECRET_ACCESS_KEY: minioadmin
+      AWS_S3_BUCKET: static
+      AWS_S3_REGION_NAME: us-east-1
+      AWS_S3_BOOTSTRAP: "true"
+      AWS_S3_CDN_URL: https://${APP_DOMAIN}/static
+      APP_BASE_URL: https://${APP_DOMAIN}
+      ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?required}
+      TELEGRAM_MODE: polling
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import requests; requests.get('http://localhost:8000/health').raise_for_status()",
-        ]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 15s
     restart: unless-stopped
-    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
-
-  autonomous:
-    image: ghcr.io/crestalnetwork/intentkit:latest
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
-      - INTERNAL_BASE_URL=http://api:8000
-    healthcheck:
-      test: ["CMD", "python", "scripts/check_heartbeat.py", "autonomous"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-    command: python -m app.autonomous
-
-  scheduler:
-    image: ghcr.io/crestalnetwork/intentkit:latest
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - REDIS_DB=0
-      - AWS_S3_ENDPOINT_URL=http://rustfs:9000
-      - AWS_S3_ACCESS_KEY_ID=minioadmin
-      - AWS_S3_SECRET_ACCESS_KEY=minioadmin
-      - AWS_S3_BUCKET=static
-      - AWS_S3_REGION_NAME=us-east-1
-    healthcheck:
-      test: ["CMD", "python", "scripts/check_heartbeat.py", "scheduler"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-    command: python -m app.scheduler
 
   frontend:
     image: ghcr.io/crestalnetwork/intentkit-frontend:latest
@@ -174,58 +114,9 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 10s
-    restart: unless-stopped
-
-  telegram:
-    image: ghcr.io/crestalnetwork/intentkit-telegram:latest
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=intentkit
-      - REDIS_HOST=redis
-      - INTERNAL_BASE_URL=http://api:8000
-      - TG_NEW_AGENT_POLL_INTERVAL=10
-    healthcheck:
-      test: ["CMD", "find", "/tmp/healthy", "-mmin", "-2"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    restart: unless-stopped
-
-  wechat:
-    image: ghcr.io/crestalnetwork/intentkit-wechat:latest
-    depends_on:
-      db:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    env_file: .env
-    environment:
-      - DB_HOST=db
-      - DB_PORT=5432
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
-      - DB_NAME=intentkit
-      - INTERNAL_BASE_URL=http://api:8000
-      - WX_NEW_CHANNEL_POLL_INTERVAL=10
-    healthcheck:
-      test: ["CMD", "find", "/tmp/healthy", "-mmin", "-2"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
     restart: unless-stopped

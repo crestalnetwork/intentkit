@@ -19,6 +19,7 @@ import {
   type WalletCreateRequest,
 } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
+import { PageContainer, PageHeader } from "@/components/features/Page";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
@@ -467,22 +468,19 @@ export default function ClientPage() {
   });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold">Crypto Wallets</h1>
-          <p className="text-sm text-muted-foreground">
-            Wallets owned by this deployment. Agents can be authorized to use
-            them.
-          </p>
-        </div>
-        {!creating ? (
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            New Wallet
-          </Button>
-        ) : null}
-      </div>
+    <PageContainer className="space-y-6">
+      <PageHeader
+        title="Crypto Wallets"
+        description="Wallets owned by this deployment. Agents can be authorized to use them."
+        actions={
+          !creating ? (
+            <Button onClick={() => setCreating(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              New Wallet
+            </Button>
+          ) : null
+        }
+      />
 
       {creating ? <CreateWalletForm onDone={() => setCreating(false)} /> : null}
 
@@ -503,6 +501,6 @@ export default function ClientPage() {
           </CardContent>
         </Card>
       ) : null}
-    </div>
+    </PageContainer>
   );
 }

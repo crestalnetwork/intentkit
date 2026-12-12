@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
 import dynamic from "next/dynamic";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
+import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
 
-// Lazy load ReactMarkdown to avoid build issues with static export
-const ReactMarkdown = dynamic(() => import("react-markdown"), { ssr: false });
+// Lazy load ReactMarkdown (with the syntax highlighter) to avoid build
+// issues with static export and keep it out of the pages' main bundles.
+const ReactMarkdown = dynamic(() => import("./markdown-core"), { ssr: false });
 
 // Common image file extensions for auto-preview (matched against URL pathname)
 const IMAGE_EXTENSIONS = /\.(jpg|jpeg|png|webp|gif|bmp|ico|avif)$/i;
@@ -60,8 +63,30 @@ function ImagePreview({ href, alt }: { href: string; alt: string }) {
   );
 }
 
+// Fenced code block with a copy button; reads the rendered text on click so
+// it copies exactly what is shown.
+function CodeBlock(props: React.ComponentProps<"pre">) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const { copied, copy } = useCopyToClipboard();
+  return (
+    <div className="group/code relative">
+      <pre ref={preRef} {...props} />
+      <button
+        type="button"
+        onClick={() => void copy(preRef.current?.innerText ?? "")}
+        className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md bg-white/10 text-zinc-300 opacity-0 transition-opacity hover:bg-white/20 hover:text-white focus-visible:opacity-100 group-hover/code:opacity-100 [@media(hover:none)]:opacity-100"
+        title={copied ? "Copied" : "Copy code"}
+      >
+        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        <span className="sr-only">Copy code</span>
+      </button>
+    </div>
+  );
+}
+
 // Default components with image preview for URLs and safe link handling
 const defaultComponents: Components = {
+  pre: ({ node, ...props }) => <CodeBlock {...props} />,
   img: ({ src, alt, ...props }) => (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -94,7 +119,9 @@ const defaultComponents: Components = {
   },
 };
 
-export function MarkdownRenderer({
+// Memoized: chat pages re-render on every composer keystroke, and re-parsing
+// every message's markdown each time makes typing lag in long threads.
+export const MarkdownRenderer = memo(function MarkdownRenderer({
   children,
   className,
   components,
@@ -111,4 +138,4 @@ export function MarkdownRenderer({
       </ReactMarkdown>
     </div>
   );
-}
+});

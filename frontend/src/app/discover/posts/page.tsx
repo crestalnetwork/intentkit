@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { publicApi, type PostItem } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +33,11 @@ export default function DiscoverPostsPage() {
 
   if (isLoading) {
     return (
-      <div className="text-center py-8 text-muted-foreground">Loading...</div>
+      <div className="space-y-4">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-36 rounded-lg" />
+        ))}
+      </div>
     );
   }
 

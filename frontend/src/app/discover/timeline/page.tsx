@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { publicApi, type ActivityItem } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Bot } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -26,7 +27,11 @@ export default function DiscoverTimelinePage() {
 
   if (isLoading) {
     return (
-      <div className="text-center py-8 text-muted-foreground">Loading...</div>
+      <div className="space-y-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-24 rounded-lg" />
+        ))}
+      </div>
     );
   }
 

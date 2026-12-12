@@ -1,13 +1,12 @@
 import { Radio, MessageSquareText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { DefaultChannelInfo } from "@/lib/api";
+import { chatThreadPath } from "@/lib/chatSession";
 
 export const LEAD_AGENT_ID = "system";
 
 export function buildLeadThreadPath(threadId?: string | null) {
-  if (!threadId) return "/lead";
-  const params = new URLSearchParams({ thread: threadId });
-  return `/lead?${params.toString()}`;
+  return chatThreadPath("/lead", { threadId });
 }
 
 export function buildExtraNavLinks(

@@ -62,7 +62,7 @@ export const PictureField = ({
     return (
         <div>
             <div className="flex items-center gap-4">
-                <Avatar className="h-20 w-20">
+                <Avatar className="h-20 w-20 shrink-0">
                     {imageUrl ? (
                         <AvatarImage src={imageUrl} alt="Agent picture" />
                     ) : null}
@@ -71,8 +71,8 @@ export const PictureField = ({
                     </AvatarFallback>
                 </Avatar>
 
-                <div className="flex flex-col gap-2">
-                    <div className="flex gap-2">
+                <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <Button
                             type="button"
                             variant="outline"

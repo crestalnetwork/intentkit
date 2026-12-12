@@ -1,19 +1,18 @@
 "use client";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-interface ToolToggleConfig {
-    title: string;
-    description?: string;
-    enabled: boolean;
-    onToggle: (enabled: boolean) => void;
-}
+import type { ToolInfo } from "@/lib/toolCatalog";
 
 interface ToolsetCardProps {
     title: string;
     description?: string;
     iconUrl?: string;
-    tools: ToolToggleConfig[];
+    /** Tools by name, listed read-only when expanded; the switch covers all of them. */
+    tools: Record<string, ToolInfo>;
+    enabled: boolean;
+    onToggle: (enabled: boolean) => void;
+    disabled?: boolean;
 }
 
 export function ToolsetCard({
@@ -21,27 +20,28 @@ export function ToolsetCard({
     description,
     iconUrl,
     tools,
+    enabled,
+    onToggle,
+    disabled,
 }: ToolsetCardProps) {
-    const activeToolsCount = tools.filter((tool) => tool.enabled).length;
-    const [isExpanded, setIsExpanded] = useState(activeToolsCount > 0);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const id = useId();
+    const bodyId = `${id}-body`;
 
     return (
         <div className="border rounded-lg bg-card shadow-xs overflow-hidden">
-            {/* Header */}
-            <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={isExpanded}
-                className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/50 transition-colors"
-                onClick={() => setIsExpanded(!isExpanded)}
-                onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setIsExpanded(!isExpanded);
-                    }
-                }}
-            >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
+            {/* Header: the disclosure button and the switch are siblings, so
+                flipping the switch never expands the card. */}
+            <div className="flex items-center gap-3 pr-4 hover:bg-muted/50 transition-colors">
+                <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-controls={isExpanded ? bodyId : undefined}
+                    aria-labelledby={`${id}-title`}
+                    aria-describedby={description ? `${id}-description` : undefined}
+                    onClick={() => setIsExpanded(!isExpanded)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 text-left"
+                >
                     <span className="text-muted-foreground" aria-hidden="true">
                         {isExpanded ? (
                             <ChevronDown className="h-4 w-4" />
@@ -52,66 +52,57 @@ export function ToolsetCard({
                     {iconUrl && (
                         <img
                             src={iconUrl}
-                            alt={title}
+                            alt=""
                             className="h-6 w-6 rounded object-contain"
                         />
                     )}
-                    <div className="min-w-0">
-                        <h3 className="font-semibold text-sm">{title}</h3>
+                    <span className="min-w-0">
+                        <span id={`${id}-title`} className="block font-semibold text-sm">
+                            {title}
+                        </span>
                         {description && (
-                            <p
+                            <span
+                                id={`${id}-description`}
                                 className={`text-xs font-normal text-muted-foreground ${
-                                    isExpanded ? "" : "line-clamp-1"
+                                    isExpanded ? "block" : "line-clamp-1"
                                 }`}
                             >
                                 {description}
-                            </p>
+                            </span>
                         )}
-                    </div>
-                </div>
-                <span
-                    className={`shrink-0 text-xs tabular-nums ${
-                        activeToolsCount > 0
-                            ? "font-medium text-foreground"
-                            : "text-muted-foreground"
-                    }`}
-                >
-                    {activeToolsCount}/{tools.length}
-                </span>
+                    </span>
+                </button>
+                <label className="relative inline-flex shrink-0 items-center cursor-pointer">
+                    <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={title}
+                        className="sr-only peer"
+                        checked={enabled}
+                        disabled={disabled}
+                        onChange={(e) => onToggle(e.target.checked)}
+                    />
+                    <div className="w-9 h-5 bg-input rounded-full peer peer-checked:after:translate-x-full peer-checked:bg-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white peer-checked:after:bg-primary-foreground after:rounded-full after:h-4 after:w-4 after:transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50"></div>
+                </label>
             </div>
 
             {/* Expanded Content */}
-            {isExpanded && tools.length > 0 && (
-                <div className="px-4 pb-4 pt-2 border-t bg-muted/30">
-                    <div className="grid gap-3">
-                        {tools.map((tool, index) => (
-                            <div
-                                key={index}
-                                className="flex items-center justify-between gap-4"
-                            >
-                                <div className="flex-1 min-w-0">
-                                    <label className="text-xs font-semibold">
-                                        {tool.title}
-                                    </label>
-                                    {tool.description && (
-                                        <p className="text-xs font-normal text-muted-foreground line-clamp-1">
-                                            {tool.description}
-                                        </p>
-                                    )}
-                                </div>
-                                <label className="relative inline-flex items-center cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        className="sr-only peer"
-                                        checked={tool.enabled}
-                                        onChange={(e) => tool.onToggle(e.target.checked)}
-                                    />
-                                    <div className="w-9 h-5 bg-muted rounded-full peer peer-checked:after:translate-x-full peer-checked:bg-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all"></div>
-                                </label>
-                            </div>
-                        ))}
-                    </div>
-                </div>
+            {isExpanded && Object.keys(tools).length > 0 && (
+                <ul
+                    id={bodyId}
+                    className="grid gap-3 px-4 pb-4 pt-2 border-t bg-muted/30"
+                >
+                    {Object.entries(tools).map(([name, tool]) => (
+                        <li key={name} className="min-w-0">
+                            <p className="text-xs font-semibold">{tool.title || name}</p>
+                            {tool.description && (
+                                <p className="text-xs font-normal text-muted-foreground line-clamp-1">
+                                    {tool.description}
+                                </p>
+                            )}
+                        </li>
+                    ))}
+                </ul>
             )}
         </div>
     );
