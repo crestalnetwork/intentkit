@@ -139,7 +139,7 @@ func safeFields(fields []zapcore.Field) []zapcore.Field {
 			continue
 		}
 		switch f.Key {
-		case "agent", "team", "job", "tool", "task", "execution", "model", "mode", "sqlstate", "channel", "method", "route", "status", "elapsed", "rows", "tokens", "messages":
+		case "agent", "team", "job", "tool", "task", "execution", "model", "mode", "sqlstate", "channel", "method", "route", "status", "elapsed", "rows", "tokens", "messages", "dependency":
 			switch f.Type {
 			case zapcore.StringType:
 				f.String = scrub(f.String)

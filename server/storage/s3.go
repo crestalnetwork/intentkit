@@ -7,13 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"net/http"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/crestalnetwork/intentkit/server/config"
 )
@@ -79,10 +79,15 @@ func (s *S3) Relative(url string) string {
 	return strings.TrimPrefix(url, s.cdn+"/")
 }
 
+// Ping checks access without creating a bucket or touching any objects.
+func (s *S3) Ping(ctx context.Context) error {
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)})
+	return err
+}
+
 // Bootstrap initializes a new local bucket. Existing policies are left intact.
 func (s *S3) Bootstrap(ctx context.Context) error {
-	bucket := aws.String(s.bucket)
-	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: bucket})
+	err := s.Ping(ctx)
 	if err == nil {
 		return nil
 	}
@@ -90,6 +95,7 @@ func (s *S3) Bootstrap(ctx context.Context) error {
 	if !errors.As(err, &httpErr) || httpErr.HTTPStatusCode() != http.StatusNotFound {
 		return err
 	}
+	bucket := aws.String(s.bucket)
 	if _, err = s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		return err
 	}

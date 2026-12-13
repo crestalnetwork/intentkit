@@ -34,6 +34,7 @@ func (s *Server) commonRoutes(e *echo.Echo) {
 	e.GET("/health", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "healthy"})
 	})
+	e.GET("/ready", s.readiness())
 	e.GET("/metadata/llms", s.listModels)
 	e.GET("/metadata/tools", s.listToolCatalog)
 	e.GET("/metadata/toolsets", s.listToolsets)

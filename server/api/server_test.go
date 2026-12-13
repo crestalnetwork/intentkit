@@ -48,6 +48,7 @@ func TestHTTPTracing(t *testing.T) {
 	h.POST(route, func(*echo.Context) error { return validation("private-input") })
 	h.PUT(route, func(*echo.Context) error { panic("private-input") })
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/ready", nil))
 	assert.Empty(t, rec.Ended())
 
 	for i, tc := range []struct {

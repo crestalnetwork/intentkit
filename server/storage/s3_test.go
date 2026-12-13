@@ -1,14 +1,32 @@
 package storage
 
 import (
-	"github.com/crestalnetwork/intentkit/server/config"
-	"github.com/stretchr/testify/assert"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/crestalnetwork/intentkit/server/config"
 )
+
+func TestPingDoesNotBootstrap(t *testing.T) {
+	for _, status := range []int{200, 403, 404} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(t, http.MethodHead, r.Method)
+			assert.Equal(t, "/static", r.URL.Path)
+			w.WriteHeader(status)
+		}))
+		store := New(&config.Config{S3: config.S3{Bucket: "static", EndpointURL: srv.URL, CDNURL: srv.URL, AccessKeyID: "test", SecretAccessKey: "test"}}, srv.Client())
+		assert.Equal(t, status == 200, store.Ping(t.Context()) == nil)
+		srv.Close()
+		assert.EqualValues(t, 1, calls.Load())
+	}
+}
 
 func TestBootstrap(t *testing.T) {
 	for _, status := range []int{200, 403, 404} {

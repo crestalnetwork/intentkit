@@ -155,7 +155,7 @@ func (s *Server) handleError(c *echo.Context, err error) {
 func (s *Server) requestLog(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		path := c.Path()
-		if path == "/health" || path == "" {
+		if path == "/health" || path == "/ready" || path == "" {
 			return next(c)
 		}
 		start := time.Now()
