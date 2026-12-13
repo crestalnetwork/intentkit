@@ -7,15 +7,18 @@ import (
 	"io"
 	"math/rand/v2"
 	"mime"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 
 	"github.com/crestalnetwork/intentkit/server/models"
+	"github.com/crestalnetwork/intentkit/server/netguard"
 	"github.com/crestalnetwork/intentkit/server/tool"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // searchTools returns the web tools of a search-enabled run. Every provider
@@ -194,11 +197,10 @@ func formatHits(query string, hits []searchHit) string {
 // Webpage reading.
 
 const (
-	maxPageChars   = 50_000
-	noContent      = "The URL returned no content."
-	cfMinInterval  = 10 * time.Second
-	cfMaxAttempts  = 4
-	cfMaxRetryWait = 120 * time.Second
+	maxPageChars  = 50_000
+	noContent     = "The URL returned no content."
+	pageTimeout   = 2 * time.Minute
+	cfMaxAttempts = 3
 )
 
 const cleanContentPrompt = "You are a content extractor. Given raw markdown converted from a webpage, " +
@@ -211,41 +213,6 @@ const cleanContentPrompt = "You are a content extractor. Given raw markdown conv
 	"Do not add any commentary or explanation."
 
 var cloudflareURL = "https://api.cloudflare.com/client/v4/accounts/%s/browser-rendering/markdown"
-
-// cfPacer spaces Cloudflare Browser Rendering calls process-wide: the REST
-// API rate limit is per account and easily hit by bursts.
-var cfPacer = struct {
-	mu   sync.Mutex
-	next time.Time
-}{}
-
-func reserveCloudflareSlot(ctx context.Context) error {
-	cfPacer.mu.Lock()
-	now := time.Now()
-	wait := cfPacer.next.Sub(now)
-	if cfPacer.next.Before(now) {
-		cfPacer.next = now
-	}
-	cfPacer.next = cfPacer.next.Add(cfMinInterval)
-	cfPacer.mu.Unlock()
-	if wait <= 0 {
-		return nil
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(wait):
-		return nil
-	}
-}
-
-func holdCloudflare(delay time.Duration) {
-	cfPacer.mu.Lock()
-	if t := time.Now().Add(delay); t.After(cfPacer.next) {
-		cfPacer.next = t
-	}
-	cfPacer.mu.Unlock()
-}
 
 type readWebpageInput struct {
 	URL string `json:"url" description:"The URL of the webpage to read"`
@@ -261,7 +228,15 @@ var readWebpage = tool.New(tool.Spec{
 	Parallel: true,
 }, func(ctx context.Context, in readWebpageInput) (tool.Result, error) {
 	s := tool.ScopeFrom(ctx)
-	if direct, ok := directFetch(ctx, s.Env.Guarded, in.URL); ok {
+	var stats tracing.WebpageStats
+	defer stats.Record(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, pageTimeout)
+	defer cancel()
+	direct, ok, err := directFetch(readCtx, s.Env.Guarded, in.URL, &stats)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	if ok {
 		if strings.TrimSpace(direct) == "" {
 			return tool.Text(noContent), nil
 		}
@@ -269,16 +244,20 @@ var readWebpage = tool.New(tool.Spec{
 	}
 	keys := s.Env.Config.Tools
 	if keys.CloudflareAcct == "" || keys.CloudflareTok == "" {
-		return tool.Result{}, errors.New("cloudflare Browser Rendering is not configured; set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+		return tool.Result{}, pageError{"render_unconfigured", "Cloudflare Browser Rendering is not configured. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN."}
 	}
-	md, err := cloudflareMarkdown(ctx, s, in.URL)
+	md, err := cloudflareMarkdown(readCtx, s, in.URL, &stats)
 	if err != nil {
 		return tool.Result{}, err
 	}
 	if md == "" {
 		return tool.Text(noContent), nil
 	}
-	return tool.Text(truncatePage(cleanWithLLM(ctx, s, normalizeWhitespace(md)))), nil
+	content := cleanWithLLM(readCtx, s, normalizeWhitespace(md))
+	if err := ctx.Err(); err != nil {
+		return tool.Result{}, err
+	}
+	return tool.Text(truncatePage(content)), nil
 })
 
 var directTypes = map[string]bool{
@@ -286,65 +265,124 @@ var directTypes = map[string]bool{
 	"application/rss+xml": true, "application/atom+xml": true,
 }
 
-// directFetch returns the body of machine-readable text resources; ok is
-// false for anything that needs browser rendering (or on any error).
-func directFetch(ctx context.Context, client *http.Client, url string) (string, bool) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+type pageError struct {
+	code, message string
+}
+
+func (e pageError) Error() string         { return e.message }
+func (e pageError) ToolErrorCode() string { return e.code }
+
+// An unsuccessful direct fetch may need a browser. A blocked request or
+// cancelled read must never be forwarded to another service.
+func directFetch(ctx context.Context, client *http.Client, raw string, stats *tracing.WebpageStats) (string, bool, error) {
+	start := time.Now()
+	defer func() { stats.Direct = time.Since(start) }()
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	directCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", false
+	req, err := http.NewRequestWithContext(directCtx, http.MethodGet, raw, nil)
+	if err != nil || req.URL.Hostname() == "" || req.URL.User != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return "", false, pageError{"invalid_url", "Provide a public HTTP or HTTPS URL without credentials."}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false
+		if errors.Is(err, netguard.ErrBlocked) {
+			return "", false, pageError{"blocked_url", "This URL is blocked. Provide a public URL."}
+		}
+		return "", false, ctx.Err()
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", false
-	}
+	stats.DirectStatus = resp.StatusCode
 	ct, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if !directTypes[ct] && !strings.HasSuffix(ct, "+json") {
-		return "", false
+	if resp.StatusCode != http.StatusOK || !directTypes[ct] && !strings.HasSuffix(ct, "+json") {
+		return "", false, ctx.Err()
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4*maxPageChars))
 	if err != nil {
-		return "", false
+		return "", false, ctx.Err()
 	}
-	return string(b), true
+	return string(b), true, ctx.Err()
 }
 
-func cloudflareMarkdown(ctx context.Context, s *tool.Scope, page string) (string, error) {
+// Only this read-only rendering operation is retried. Other tool POSTs may
+// have side effects. Keep account IDs, target URLs and upstream bodies out of
+// the error shown to the agent.
+func cloudflareMarkdown(ctx context.Context, s *tool.Scope, page string, stats *tracing.WebpageStats) (string, error) {
 	keys := s.Env.Config.Tools
-	endpoint := fmt.Sprintf(cloudflareURL, keys.CloudflareAcct)
+	pacer := accountPacer(keys.CloudflareAcct)
+	rdb := s.Env.Redis
+	if rdb != nil {
+		rdb = rdb.WithTimeout(500 * time.Millisecond)
+	}
+	req := tool.Request{
+		Method: http.MethodPost, URL: fmt.Sprintf(cloudflareURL, keys.CloudflareAcct), Timeout: time.Minute,
+		Headers: map[string]string{"Authorization": "Bearer " + keys.CloudflareTok},
+		Body:    map[string]any{"url": page, "rejectRequestPattern": []string{`.*\.(css|ico|svg|woff2?|ttf|eot)$`}},
+	}
 	for attempt := 0; ; attempt++ {
-		if err := reserveCloudflareSlot(ctx); err != nil {
+		start := time.Now()
+		err := pacer.wait(ctx, rdb)
+		stats.Wait += time.Since(start)
+		if err != nil {
 			return "", err
 		}
 		var resp struct {
 			Success bool   `json:"success"`
 			Result  string `json:"result"`
-			Errors  []any  `json:"errors"`
 		}
-		err := tool.DoJSON(ctx, tool.Request{Method: http.MethodPost, URL: endpoint, Timeout: 60 * time.Second,
-			Headers: map[string]string{"Authorization": "Bearer " + keys.CloudflareTok},
-			Body:    map[string]any{"url": page, "rejectRequestPattern": []string{`.*\.(css|ico|svg|woff2?|ttf|eot)$`}}}, &resp)
-		var he *tool.HTTPError
-		if errors.As(err, &he) && he.Status == http.StatusTooManyRequests {
-			if attempt+1 >= cfMaxAttempts {
-				return "", errors.New("cloudflare Browser Rendering is rate limited right now. Wait a while before reading more webpages")
+		start = time.Now()
+		stats.Attempts++
+		err = tool.DoJSONWith(ctx, s.Env.HTTP, req, &resp)
+		stats.Render += time.Since(start)
+		if ctx.Err() == context.Canceled {
+			return "", ctx.Err()
+		}
+		if err == nil {
+			if !resp.Success {
+				return "", pageError{"render_rejected", "Cloudflare could not render the page."}
 			}
-			holdCloudflare(min(cfMinInterval*time.Duration(1<<attempt), cfMaxRetryWait))
-			continue
+			return resp.Result, nil
 		}
-		if err != nil {
-			return "", err
+		failure, retry, delay := renderFailure(err, attempt)
+		if failure.code == "http_429" {
+			stats.RateLimits++
 		}
-		if !resp.Success {
-			return "", fmt.Errorf("cloudflare API error: %v", resp.Errors)
+		if delay > 0 {
+			// Extend the shared cooldown even when this caller cannot retry.
+			pacer.hold(ctx, rdb, delay)
 		}
-		return resp.Result, nil
+		if !retry || attempt+1 >= cfMaxAttempts || ctx.Err() != nil {
+			return "", failure
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
+			return "", failure
+		}
 	}
+}
+
+func renderFailure(err error, attempt int) (pageError, bool, time.Duration) {
+	if httpErr, ok := errors.AsType[*tool.HTTPError](err); ok {
+		code := httpErr.ToolErrorCode()
+		switch httpErr.Status {
+		case http.StatusTooManyRequests:
+			delay := max(cfMinInterval<<attempt, httpErr.RetryAfter)
+			return pageError{code, "Browser rendering is rate limited. Try again later."}, true, min(delay, 24*time.Hour)
+		case http.StatusRequestTimeout, http.StatusInternalServerError, http.StatusBadGateway,
+			http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return pageError{code, "Browser rendering is temporarily unavailable."}, attempt == 0, min(httpErr.RetryAfter, 24*time.Hour)
+		default:
+			return pageError{code, fmt.Sprintf("Cloudflare could not render the page (HTTP %d).", httpErr.Status)}, false, 0
+		}
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return pageError{"render_timeout", "Browser rendering timed out."}, attempt == 0, 0
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
+		return pageError{"render_connection", "Browser rendering connection interrupted."}, attempt == 0, 0
+	}
+	return pageError{"render_failed", "Browser rendering failed."}, false, 0
 }
 
 var (
@@ -375,7 +413,9 @@ func cleanWithLLM(ctx context.Context, s *tool.Scope, content string) string {
 	}
 	text, usage, err := s.Env.LLM.Complete(ctx, info, cleanContentPrompt, content)
 	if err != nil {
-		s.Env.Log.Sugar().Warnw("clean webpage", "error", err)
+		if ctx.Err() == nil {
+			s.Env.Log.Warn("could not clean webpage")
+		}
 		return content
 	}
 	if s.ChargeInternalLLM != nil {

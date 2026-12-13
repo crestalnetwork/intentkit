@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/crestalnetwork/intentkit/server/textutil"
@@ -20,8 +22,9 @@ const maxResponseBytes = 10 << 20
 
 // HTTPError is a non-2xx response from an upstream API.
 type HTTPError struct {
-	Status int
-	Body   string
+	Status     int
+	Body       string
+	RetryAfter time.Duration
 }
 
 func (e *HTTPError) Error() string {
@@ -30,6 +33,19 @@ func (e *HTTPError) Error() string {
 
 // ToolErrorCode identifies the upstream status without exporting response bodies.
 func (e *HTTPError) ToolErrorCode() string { return fmt.Sprintf("http_%d", e.Status) }
+
+// retryAfter parses delay-seconds and HTTP dates. Only the caller knows
+// whether repeating the operation is safe.
+func retryAfter(raw string, now time.Time) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if seconds, err := strconv.ParseUint(raw, 10, 32); err == nil {
+		return time.Duration(seconds) * time.Second
+	}
+	if at, err := http.ParseTime(raw); err == nil && at.After(now) {
+		return at.Sub(now)
+	}
+	return 0
+}
 
 // Request describes an outbound API call.
 type Request struct {
@@ -117,6 +133,11 @@ func Do(ctx context.Context, client *http.Client, req Request) ([]byte, error) {
 	if limit <= 0 {
 		limit = maxResponseBytes
 	}
+	failed := resp.StatusCode < 200 || resp.StatusCode > 299
+	if failed {
+		// An oversized error page must not hide the status or Retry-After.
+		limit = min(limit, 500)
+	}
 	// Sized from the declared length, a large body is not regrown and
 	// copied while it is read.
 	buf := bytes.NewBuffer(make([]byte, 0, min(max(resp.ContentLength, 0), limit)+bytes.MinRead))
@@ -124,11 +145,15 @@ func Do(ctx context.Context, client *http.Client, req Request) ([]byte, error) {
 		return nil, RedactURL(err)
 	}
 	data := buf.Bytes()
+	if failed {
+		return nil, &HTTPError{
+			Status:     resp.StatusCode,
+			Body:       Truncate(string(data), int(limit)),
+			RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
+	}
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("upstream response is larger than %d bytes", limit)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, &HTTPError{Status: resp.StatusCode, Body: Truncate(string(data), 500)}
 	}
 	return data, nil
 }

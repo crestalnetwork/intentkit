@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,30 @@ import (
 func TestHTTPErrorCodeOmitsResponse(t *testing.T) {
 	err := &HTTPError{Status: http.StatusUnprocessableEntity, Body: "private response"}
 	assert.Equal(t, "http_422", err.ToolErrorCode())
+}
+
+func TestRetryAfter(t *testing.T) {
+	now := time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC)
+	assert.Equal(t, 8*time.Second, retryAfter(" 8 ", now))
+	assert.Equal(t, 10*time.Second, retryAfter(now.Add(10*time.Second).Format(http.TimeFormat), now))
+	for _, raw := range []string{"", "-1", "0", "invalid", "99999999999999999999999", now.Add(-time.Second).Format(http.TimeFormat)} {
+		assert.Zero(t, retryAfter(raw, now))
+	}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Retry-After", "15")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(strings.Repeat("a", 2048)))
+	}))
+	defer srv.Close()
+	_, err := Do(t.Context(), srv.Client(), Request{Method: http.MethodPost, URL: srv.URL, MaxBytes: 1024})
+	var upstream *HTTPError
+	require.ErrorAs(t, err, &upstream)
+	assert.Equal(t, http.StatusTooManyRequests, upstream.Status)
+	assert.Equal(t, strings.Repeat("a", 500)+"...", upstream.Body)
+	assert.Equal(t, 15*time.Second, upstream.RetryAfter)
+	assert.EqualValues(t, 1, calls.Load())
 }
 
 func TestMapSchemaUsesAdditionalProperties(t *testing.T) {

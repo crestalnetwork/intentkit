@@ -1,11 +1,11 @@
-## IntentKit 4.0.5
+## IntentKit 4.0.6
 
-- `GET /ready` returns 200 when PostgreSQL and any configured Redis and S3 services respond, or 503 when a dependency is unavailable. Both API modes expose the same response without connection details.
-- Concurrent probes share a check with a two-second deadline. Results are cached for two seconds. Server logs record dependency failures and recovery without exposing raw errors.
-- `/health` remains a lightweight liveness endpoint. Routine probes stay out of request traces.
+- Webpage rendering shares account pacing across replicas through Redis. Cancelled waiters no longer reserve future calls. Without Redis, the reader keeps the local limit.
+- The reader respects `Retry-After` and retries a limited set of transient failures within a two-minute budget. Blocked URLs and cancelled requests stay out of the renderer. Other tools do not gain automatic retries.
+- Webpage traces include fetch, wait and rendering times and attempt counts without page data. Oversized upstream error pages preserve their HTTP status and retry guidance.
 
 ### Deployment
 
-No schema or configuration change is required from 4.0.4. Readiness uses `HeadBucket` for object storage. Verify that the storage credentials allow this operation before using `/ready` to gate traffic. For Docker Compose, use the attached `intentkit-compose-4.0.5.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
+No schema or configuration change is required from 4.0.5. Replicas using the same Cloudflare account should share Redis. During a rolling update, earlier replicas still use their local limit. For Docker Compose, use the attached `intentkit-compose-4.0.6.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
 
 For older releases, follow the [v4 upgrade instructions](https://github.com/crestalnetwork/intentkit#upgrade-to-v4).

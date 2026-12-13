@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -105,6 +106,29 @@ func TestRunGenerationAndTool(t *testing.T) {
 	assert.Equal(t, spans[2].SpanContext().TraceID(), spans[0].SpanContext().TraceID(), "one trace per run")
 	assert.EqualValues(t, 100, run.info.input.Load())
 	assert.EqualValues(t, 40, run.info.cached.Load())
+}
+
+func TestWebpageStats(t *testing.T) {
+	ended := record(t)
+	capture.Store(true)
+	ctx, finish := StartTool(t.Context(), "reader", "private-input")
+	stats := WebpageStats{
+		Direct: 10 * time.Millisecond, DirectStatus: 403, Wait: time.Second,
+		Render: 5 * time.Second, Attempts: 2, RateLimits: 1,
+	}
+	stats.Record(ctx)
+	finish("private-output", nil)
+	require.Len(t, ended(), 1)
+	data := attrs(ended()[0])
+	assert.EqualValues(t, 10, data["intentkit.webpage.direct_ms"].AsInt64())
+	assert.EqualValues(t, 403, data["intentkit.webpage.direct_status"].AsInt64())
+	assert.EqualValues(t, 1000, data["intentkit.webpage.wait_ms"].AsInt64())
+	assert.EqualValues(t, 5000, data["intentkit.webpage.render_ms"].AsInt64())
+	assert.EqualValues(t, 2, data["intentkit.webpage.attempts"].AsInt64())
+	assert.EqualValues(t, 1, data["intentkit.webpage.rate_limits"].AsInt64())
+	for _, value := range data {
+		assert.NotContains(t, value.AsString(), "private-")
+	}
 }
 
 func TestCancelledRunsDoNotLookLikeProviderFailures(t *testing.T) {

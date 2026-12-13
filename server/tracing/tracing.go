@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -136,6 +137,27 @@ func StartTool(ctx context.Context, name, input string) (context.Context, func(o
 		}
 		span.End()
 	}
+}
+
+// WebpageStats records timings and counters without URLs or page data.
+type WebpageStats struct {
+	Direct, Wait, Render               time.Duration
+	DirectStatus, Attempts, RateLimits int
+}
+
+// Record annotates the current tool span before it ends.
+func (w *WebpageStats) Record(ctx context.Context) {
+	if !Enabled() {
+		return
+	}
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.Int64("intentkit.webpage.direct_ms", w.Direct.Milliseconds()),
+		attribute.Int("intentkit.webpage.direct_status", w.DirectStatus),
+		attribute.Int64("intentkit.webpage.wait_ms", w.Wait.Milliseconds()),
+		attribute.Int64("intentkit.webpage.render_ms", w.Render.Milliseconds()),
+		attribute.Int("intentkit.webpage.attempts", w.Attempts),
+		attribute.Int("intentkit.webpage.rate_limits", w.RateLimits),
+	)
 }
 
 const maxPayload = 64 << 10
