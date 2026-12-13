@@ -51,23 +51,20 @@ func LoadThread(ctx context.Context, db *gorm.DB, agentID, chatID string) ([]Sto
 	return out, nil
 }
 
-// AppendThread appends messages to a thread in one statement, which also
-// creates the thread's state row when it has none: the idle cleanup walks
-// thread_states, so a thread whose first run fails before any model
-// request needs one too.
-func AppendThread(ctx context.Context, db *gorm.DB, agentID, chatID string, msgs ...fantasy.Message) error {
+// threadInsert builds a data-modifying CTE. The outer statement updates
+// thread_states, so messages and the corresponding state commit together.
+func threadInsert(agentID, chatID string, msgs []fantasy.Message) (string, []any, error) {
 	if len(msgs) == 0 {
-		return nil
+		return "", nil, nil
 	}
 	var q strings.Builder
-	q.WriteString(`WITH state AS (INSERT INTO thread_states (agent_id, chat_id) VALUES (?, ?) ON CONFLICT (agent_id, chat_id) DO UPDATE SET updated_at = now())
-		INSERT INTO thread_messages (agent_id, chat_id, message) VALUES `)
-	args := make([]any, 0, 2+3*len(msgs))
-	args = append(args, agentID, chatID)
+	q.Grow(100 + len(msgs)*18)
+	q.WriteString("WITH added AS (INSERT INTO thread_messages (agent_id, chat_id, message) VALUES ")
+	args := make([]any, 0, 3*len(msgs)+5)
 	for i, m := range msgs {
 		b, err := json.Marshal(m)
 		if err != nil {
-			return err
+			return "", nil, err
 		}
 		if i > 0 {
 			q.WriteString(", ")
@@ -75,7 +72,39 @@ func AppendThread(ctx context.Context, db *gorm.DB, agentID, chatID string, msgs
 		q.WriteString("(?, ?, ?::jsonb)")
 		args = append(args, agentID, chatID, string(b))
 	}
-	return db.WithContext(ctx).Exec(q.String(), args...).Error
+	q.WriteString(") ")
+	return q.String(), args, nil
+}
+
+const touchThread = `INSERT INTO thread_states (agent_id, chat_id) VALUES (?, ?)
+	ON CONFLICT (agent_id, chat_id) DO UPDATE SET updated_at = now()`
+
+// AppendThread appends messages and marks the thread active for idle cleanup.
+func AppendThread(ctx context.Context, db *gorm.DB, agentID, chatID string, msgs ...fantasy.Message) error {
+	if len(msgs) == 0 {
+		return nil
+	}
+	q, args, err := threadInsert(agentID, chatID, msgs)
+	if err != nil {
+		return err
+	}
+	return db.WithContext(ctx).Exec(q+touchThread, append(args, agentID, chatID)...).Error
+}
+
+// AppendThreadInput appends the user's turn and returns the previous
+// request's token estimate, time and todos in the same round trip.
+func AppendThreadInput(ctx context.Context, db *gorm.DB, agentID, chatID string, msg fantasy.Message) (*ThreadState, error) {
+	q, args, err := threadInsert(agentID, chatID, []fantasy.Message{msg})
+	if err != nil {
+		return nil, err
+	}
+	state := ThreadState{AgentID: agentID, ChatID: chatID}
+	row := db.WithContext(ctx).Raw(q+touchThread+" RETURNING last_input_tokens, last_request_at, todos",
+		append(args, agentID, chatID)...).Row()
+	if err := row.Scan(&state.LastInputTokens, &state.LastRequestAt, &state.Todos); err != nil {
+		return nil, err
+	}
+	return &state, nil
 }
 
 // ReplaceThread atomically replaces a thread's messages (a compaction).
@@ -137,13 +166,21 @@ func GetThreadState(ctx context.Context, db *gorm.DB, agentID, chatID string) (*
 	return &s, err
 }
 
-// RecordRequest stores the size and time of the latest model request.
-func RecordRequest(ctx context.Context, db *gorm.DB, agentID, chatID string, inputTokens int64, at time.Time) error {
-	s := ThreadState{AgentID: agentID, ChatID: chatID, LastInputTokens: inputTokens, LastRequestAt: &at, UpdatedAt: at}
-	return db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "agent_id"}, {Name: "chat_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"last_input_tokens", "last_request_at", "updated_at"}),
-	}).Create(&s).Error
+// RecordRequest appends a complete model step with its size and timestamp.
+// A failed message write cannot advance the estimate. A step without any
+// messages still records the request. Concurrent todo edits are preserved.
+func RecordRequest(ctx context.Context, db *gorm.DB, agentID, chatID string, inputTokens int64, at time.Time, msgs ...fantasy.Message) error {
+	q, args, err := threadInsert(agentID, chatID, msgs)
+	if err != nil {
+		return err
+	}
+	args = append(args, agentID, chatID, inputTokens, at, at)
+	return db.WithContext(ctx).Exec(q+`INSERT INTO thread_states
+		(agent_id, chat_id, last_input_tokens, last_request_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (agent_id, chat_id) DO UPDATE SET
+			last_input_tokens = EXCLUDED.last_input_tokens, last_request_at = EXCLUDED.last_request_at,
+			updated_at = EXCLUDED.updated_at`, args...).Error
 }
 
 // SaveTodos stores the todo list of a thread.

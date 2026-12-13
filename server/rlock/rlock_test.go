@@ -2,6 +2,9 @@ package rlock
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +15,23 @@ import (
 
 	"github.com/crestalnetwork/intentkit/server/internal/testdb"
 )
+
+func BenchmarkIndependentKeys(b *testing.B) {
+	var id atomic.Int64
+	locks := NewLocker(nil, nil)
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		key := fmt.Sprintf("thread-%d", id.Add(1))
+		for pb.Next() {
+			release, err := locks.Acquire(b.Context(), key, 0)
+			if err != nil {
+				b.Error(err)
+				return
+			}
+			release()
+		}
+	})
+}
 
 func testExclusion(t *testing.T, rdb *redis.Client) {
 	ctx := context.Background()
@@ -46,8 +66,41 @@ func testExclusion(t *testing.T, rdb *redis.Client) {
 	_, err = l.Acquire(ctx, key, 0)
 	assert.ErrorIs(t, err, ErrBusy)
 	again()
-	assert.Empty(t, l.local, "local entries are dropped once unused")
-	assert.Empty(t, other.local)
+	assertNoWaiters(t, l)
+	assertNoWaiters(t, other)
+}
+
+func assertNoWaiters(t *testing.T, l *Locker) {
+	t.Helper()
+	for i := range l.buckets {
+		assert.Empty(t, l.buckets[i].keys, "unused lock entries must be dropped")
+	}
+}
+
+func TestConcurrentLockKeys(t *testing.T) {
+	l := NewLocker(nil, nil)
+	var active [137]atomic.Int32
+	var wg sync.WaitGroup
+	for worker := range 96 {
+		wg.Go(func() {
+			for i := range 120 {
+				key := (i + worker%11) % len(active)
+				release, err := l.Acquire(t.Context(), fmt.Sprint(key), 5*time.Second)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if active[key].Add(1) != 1 {
+					t.Errorf("two owners of key %d", key)
+				}
+				active[key].Add(-1)
+				release()
+				release()
+			}
+		})
+	}
+	wg.Wait()
+	assertNoWaiters(t, l)
 }
 
 func TestLockLocal(t *testing.T) {

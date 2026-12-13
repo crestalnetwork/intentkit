@@ -262,13 +262,13 @@ func (r *stepRecorder) stepFinish(step fantasy.StepResult) error {
 	for _, m := range step.Messages {
 		msgs = append(msgs, withoutFiles(m))
 	}
-	if err := persistStep(ctx, st, msgs); err != nil {
+	u := r.st.model.NormalizeUsage(step.Usage)
+	if err := models.RecordRequest(ctx, st.e.env.DB, st.in.AgentID, st.in.ChatID, u.InputTokens+u.OutputTokens, time.Now().UTC(), msgs...); err != nil {
 		st.log.Error("persist step", zap.Error(err))
 	}
 	for _, m := range step.Messages {
 		st.view = append(st.view, models.StoredMessage{Message: m})
 	}
-	u := r.st.model.NormalizeUsage(step.Usage)
 	var toolMsgs []fantasy.Message
 	for _, m := range step.Messages {
 		if m.Role == fantasy.MessageRoleTool {
@@ -277,14 +277,7 @@ func (r *stepRecorder) stepFinish(step fantasy.StepResult) error {
 	}
 	st.tokens = int(u.InputTokens+u.OutputTokens) + estimateMessages(toolMsgs)
 	r.lastCalls = len(step.Content.ToolCalls()) > 0
-	if err := models.RecordRequest(ctx, st.e.env.DB, st.in.AgentID, st.in.ChatID, u.InputTokens+u.OutputTokens, time.Now().UTC()); err != nil {
-		st.log.Warn("record request", zap.Error(err))
-	}
 	return nil
-}
-
-func persistStep(ctx context.Context, st *runState, msgs []fantasy.Message) error {
-	return models.AppendThread(ctx, st.e.env.DB, st.in.AgentID, st.in.ChatID, msgs...)
 }
 
 // finish reports how the run ended.

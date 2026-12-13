@@ -9,6 +9,7 @@ package rlock
 import (
 	"context"
 	"errors"
+	"hash/maphash"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -60,8 +61,16 @@ type Locker struct {
 	log *zap.Logger
 	ttl time.Duration
 
-	mu    sync.Mutex
-	local map[string]*localLock
+	// Independent conversations can register and release concurrently.
+	// The key still has exactly one wait queue in this process.
+	buckets [32]lockBucket
+}
+
+var bucketSeed = maphash.MakeSeed()
+
+type lockBucket struct {
+	mu   sync.Mutex
+	keys map[string]*localLock
 }
 
 type localLock struct {
@@ -75,7 +84,7 @@ func NewLocker(rdb *redis.Client, log *zap.Logger) *Locker {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	return &Locker{rdb: rdb, log: log, ttl: defaultTTL, local: map[string]*localLock{}}
+	return &Locker{rdb: rdb, log: log, ttl: defaultTTL}
 }
 
 // Acquire takes key, waiting up to wait in all (in process, then in
@@ -102,22 +111,26 @@ func (l *Locker) Acquire(ctx context.Context, key string, wait time.Duration) (f
 }
 
 func (l *Locker) acquireLocal(ctx context.Context, key string, wait time.Duration) (func(), error) {
-	l.mu.Lock()
-	e := l.local[key]
+	b := &l.buckets[maphash.String(bucketSeed, key)%uint64(len(l.buckets))]
+	b.mu.Lock()
+	e := b.keys[key]
 	if e == nil {
+		if b.keys == nil {
+			b.keys = make(map[string]*localLock)
+		}
 		e = &localLock{ch: make(chan struct{}, 1)}
-		l.local[key] = e
+		b.keys[key] = e
 	}
 	e.refs++
-	l.mu.Unlock()
+	b.mu.Unlock()
 
 	leave := func() {
-		l.mu.Lock()
+		b.mu.Lock()
 		e.refs--
 		if e.refs == 0 {
-			delete(l.local, key)
+			delete(b.keys, key)
 		}
-		l.mu.Unlock()
+		b.mu.Unlock()
 	}
 	var once sync.Once
 	release := func() {

@@ -1,11 +1,11 @@
-## IntentKit 4.0.8
+## IntentKit 4.0.9
 
-- Each native release build now boots the server image by digest on a private Compose network before publishing tags. It exercises readiness, upload and retrieval, streamed agent and lead chats, tool execution, memory across chats, migration and ledger checks with an offline model.
-- Public builds also start the matching frontend and Caddy, verify the embedded version, test authenticated TLS routes, and fetch JavaScript and CSS. Both CPU architectures must pass before the stable tags move.
-- Compose files pin PostgreSQL, Redis, Caddy and RustFS by multi-platform digest where used. RustFS is fixed at 1.0.7. Release and verification workflows pin the GitHub Actions they run by commit.
+- Save a model step and its token estimate together. Adding a user message also reads the prior thread state in the same database round trip.
+- Share concurrent agent lookups, isolate unrelated conversation locks and avoid streaming queues for callers that wait for a complete reply. Streaming clients keep their existing behavior.
+- Check both tool output and the final reply in the opt-in Go load test. Four local runs of 1,000 concurrent conversations with a simulated model averaged 28% fewer database operations and 23% fewer allocated bytes per run than v4.0.8. End-to-end p95 changed by about 10 ms with four seconds of simulated provider latency.
 
 ### Deployment
 
-No IntentKit schema change is required from 4.0.7. If you used `rustfs/rustfs:latest`, check your installed version and test the pinned image against a backup before replacing your storage container. Keep a copy of the original Compose file and storage volume until you verify reads and writes. For Docker Compose, use the attached `intentkit-compose-4.0.8.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
+No schema or configuration changes are required from v4.0.8. For Docker Compose, use the attached `intentkit-compose-4.0.9.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
 
 For older releases, follow the [v4 upgrade instructions](https://github.com/crestalnetwork/intentkit#upgrade-to-v4).

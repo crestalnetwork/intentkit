@@ -64,6 +64,9 @@ type Request struct {
 type Run struct {
 	frames   chan models.ChatMessage
 	detached atomic.Bool
+	// Only Execute collects frames. The recorder serializes concurrent
+	// tool results before emit, just as it does for a stream.
+	collected []models.ChatMessage
 }
 
 // Frames yields the run's message frames; the channel closes when the run
@@ -73,7 +76,9 @@ func (r *Run) Frames() <-chan models.ChatMessage { return r.frames }
 // Detach tells the run its consumer is gone; the run continues and its
 // frames are dropped.
 func (r *Run) Detach() {
-	r.detached.Store(true)
+	if r.detached.Swap(true) {
+		return
+	}
 	// Drain so a send in flight does not block.
 	go func() {
 		for range r.frames {
@@ -84,13 +89,9 @@ func (r *Run) Detach() {
 // Stream starts a run and returns its frames.
 func (e *Engine) Stream(ctx context.Context, req Request) *Run {
 	r := &Run{frames: make(chan models.ChatMessage, 16)}
-	runCtx := ctx
-	if !req.Inherit {
-		runCtx = context.WithoutCancel(ctx)
-	}
 	e.wg.Go(func() {
 		defer close(r.frames)
-		e.execute(runCtx, r, req)
+		e.execute(ctx, r, req)
 	})
 	return r
 }
@@ -98,15 +99,14 @@ func (e *Engine) Stream(ctx context.Context, req Request) *Run {
 // Execute runs to completion and returns the persisted output messages
 // (pending frames and deltas are dropped).
 func (e *Engine) Execute(ctx context.Context, req Request) []models.ChatMessage {
+	// The caller already waits for completion. Collect in this goroutine
+	// without allocating a streaming queue or sending pending frames.
+	e.wg.Add(1)
+	defer e.wg.Done()
 	req.Deltas = false
-	r := e.Stream(ctx, req)
-	out := []models.ChatMessage{}
-	for f := range r.Frames() {
-		if !f.Pending {
-			out = append(out, f)
-		}
-	}
-	return out
+	r := &Run{collected: make([]models.ChatMessage, 0, 2)}
+	e.execute(ctx, r, req)
+	return r.collected
 }
 
 // runState is the mutable state of one run.
@@ -136,6 +136,9 @@ type runState struct {
 var clearCommand = regexp.MustCompile(`(?i)(@clear|/clear)\b`)
 
 func (e *Engine) execute(ctx context.Context, r *Run, req Request) {
+	if !req.Inherit {
+		ctx = context.WithoutCancel(ctx)
+	}
 	in := req.Message
 	if in.ID == "" {
 		in.ID = models.NewID()
@@ -295,7 +298,6 @@ func (st *runState) run(ctx context.Context) {
 	var (
 		files     []fantasy.FilePart
 		history   []models.StoredMessage
-		state     *models.ThreadState
 		agentData *models.AgentData // only feeds the Telegram identity lines
 	)
 	var refused models.SystemMessageType
@@ -324,12 +326,6 @@ func (st *runState) run(ctx context.Context) {
 		}
 		return nil
 	})
-	g.Go(func() (err error) {
-		if state, err = models.GetThreadState(gctx, e.env.DB, in.AgentID, in.ChatID); err != nil {
-			return fmt.Errorf("load thread state: %w", err)
-		}
-		return nil
-	})
 	if agent.TelegramEntrypointEnabled != nil && *agent.TelegramEntrypointEnabled {
 		g.Go(func() (err error) {
 			if agentData, err = models.GetAgentData(gctx, e.env.DB, agent.ID); err != nil {
@@ -352,7 +348,8 @@ func (st *runState) run(ctx context.Context) {
 	// The input joins the thread before the model runs, so a failed run
 	// still leaves the user's message in context (no media bytes).
 	userMsg := fantasy.NewUserMessage(userText(in.Message, in.Attachments.Data))
-	if err := models.AppendThread(ctx, e.env.DB, in.AgentID, in.ChatID, userMsg); err != nil {
+	state, err := models.AppendThreadInput(ctx, e.env.DB, in.AgentID, in.ChatID, userMsg)
+	if err != nil {
 		st.log.Error("append input", zap.Error(err))
 		st.fail(ctx, models.SysAgentInternalError)
 		return
@@ -711,6 +708,12 @@ func (st *runState) maybeCompact(ctx context.Context, lastRequest *time.Time) {
 // rather than wait on a slow consumer; saved messages wait, and a consumer
 // that stops reading detaches (the SSE writer has a write deadline).
 func (st *runState) emit(m models.ChatMessage) {
+	if st.r.collected != nil {
+		if !m.Pending {
+			st.r.collected = append(st.r.collected, m)
+		}
+		return
+	}
 	if st.r.detached.Load() {
 		return
 	}
