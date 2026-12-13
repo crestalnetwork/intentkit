@@ -11,7 +11,7 @@ export function cn(...inputs: ClassValue[]) {
  * Resolve an image path to a full URL.
  *
  * - If the value is already an absolute URL (starts with "http"), return it as-is.
- * - Otherwise, prepend the configured AWS S3 CDN base URL.
+ * - Resolve object keys against the configured CDN or the single-user gateway.
  * - Returns `null` for falsy inputs so callers can safely use it in
  *   conditional rendering (e.g. `getImageUrl(agent.picture) ?? fallback`).
  */
@@ -25,8 +25,8 @@ export function getImageUrl(path: string | null | undefined): string | null {
 
   const cdnBase = config.awsS3CdnUrl;
   if (!cdnBase) {
-    // No CDN configured; return the raw path as a best-effort fallback.
-    return path;
+    // The published image uses the same-origin /static/ bucket on every page.
+    return path.startsWith("/") ? path : `/static/${path}`;
   }
 
   // Avoid double slashes when joining.

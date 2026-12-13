@@ -75,7 +75,9 @@ func TestRPCTransportRetries(t *testing.T) {
 	hc := &http.Client{Transport: &rpcTransport{base: srv.Client().Transport}}
 	resp, err := hc.Post(srv.URL, "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"eth_chainId"}`))
 	require.NoError(t, err)
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, resp.Body.Close())
+	require.NoError(t, err)
 	assert.Contains(t, string(body), "0x2105")
 	assert.Equal(t, int32(2), calls.Load(), "a gateway error is retried with the same body")
 
@@ -84,6 +86,7 @@ func TestRPCTransportRetries(t *testing.T) {
 	resp, err = hc.Post(srv.URL, "application/json",
 		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"eth_sendRawTransaction","params":["0x"]}`))
 	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadGateway, resp.StatusCode)
 	assert.Equal(t, int32(1), calls.Load())
 }

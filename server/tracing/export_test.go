@@ -4,15 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/crestalnetwork/intentkit/server/config"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/crestalnetwork/intentkit/server/config"
 )
 
 func TestOTLP(t *testing.T) {
@@ -36,7 +38,10 @@ func TestOTLP(t *testing.T) {
 	cfg.LogfireToken = ""
 	log, stop, err := Setup(ctx, cfg, zap.NewNop())
 	require.NoError(t, err)
-	ctx, run := StartRun(ctx, Run{Input: "private-data"})
+	ctx, run := StartRun(ctx, Run{
+		Input: "private-data", SessionID: "pylf_private-data", UserID: "sk-private-data",
+		Metadata: map[string]string{"app_id": "Bearer private-data"},
+	})
 	id := run.span.SpanContext().TraceID()
 	Context(log, ctx).Info("test-log", zap.String("path", "private-data"), zap.Error(errors.New("private-data")))
 	log.Warn("authorization private-data")

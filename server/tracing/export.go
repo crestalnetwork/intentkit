@@ -7,12 +7,14 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"go.opentelemetry.io/contrib/bridges/otelzap"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -157,6 +159,25 @@ func Operation(ctx context.Context, name string) (context.Context, func(error)) 
 	}
 	ctx, span := tracer().Start(ctx, name)
 	return ctx, func(err error) { status(span, err); span.End() }
+}
+
+// StartHTTP traces the matched route template. Never pass a raw URL or
+// path here, since webhook parameters and query strings may be private.
+func StartHTTP(ctx context.Context, method, route string) (context.Context, func(int)) {
+	if !Enabled() {
+		return ctx, func(int) {}
+	}
+	ctx, span := tracer().Start(ctx, method+" "+route,
+		trace.WithSpanKind(trace.SpanKindServer),
+		trace.WithAttributes(attribute.String("http.request.method", method), attribute.String("http.route", route)))
+	return ctx, func(code int) {
+		span.SetAttributes(attribute.Int("http.response.status_code", code))
+		if code >= 500 {
+			span.SetStatus(codes.Error, "")
+			span.SetAttributes(attribute.String("error.type", strconv.Itoa(code)))
+		}
+		span.End()
+	}
 }
 
 // Context links a log record to its active span without serializing the request.

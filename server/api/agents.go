@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/hack-fan/x/xerr"
 	"github.com/labstack/echo/v5"
 
 	"github.com/crestalnetwork/intentkit/server/agents"
@@ -123,15 +124,21 @@ func (s *Server) writeAgents(c *echo.Context, agents []models.Agent) error {
 }
 
 func readFields(c *echo.Context) (agents.Fields, error) {
-	body, err := io.ReadAll(io.LimitReader(c.Request().Body, 1<<20))
+	const maxBody = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxBody+1))
 	if err != nil {
 		return nil, err
 	}
+	if len(body) > maxBody {
+		return nil, xerr.New(http.StatusRequestEntityTooLarge, "RequestTooLarge", "Agent configuration exceeds 1 MiB")
+	}
 	f := agents.Fields{}
-	if len(bytes.TrimSpace(body)) == 0 {
+	// An empty POST creates an agent with defaults. A replacement must
+	// explicitly send an object because omitted fields are reset.
+	if c.Request().Method == http.MethodPost && len(bytes.TrimSpace(body)) == 0 {
 		return f, nil
 	}
-	if err := json.Unmarshal(body, &f); err != nil {
+	if err := json.Unmarshal(body, &f); err != nil || f == nil {
 		return nil, validation("Request body must be a JSON object")
 	}
 	return f, nil

@@ -11,6 +11,68 @@ import type { TeamSkillDetail, TeamSkillWithUsage } from "@/types/skill";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
 
+async function apiError(response: Response, action: string): Promise<Error> {
+  const body = await response.json().catch(() => null);
+  const reason = [body?.msg, body?.message, body?.detail].find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+  return new Error(reason ?? `${action}: ${response.statusText || response.status}`);
+}
+
+async function* streamChat(
+  url: string,
+  message: string,
+  signal?: AbortSignal,
+): AsyncGenerator<ChatMessage, void, unknown> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, stream: true }),
+    signal,
+  });
+  if (!response.ok) throw await apiError(response, "Failed to send message");
+  if (!response.body) throw new Error("No response body for streaming");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      // A network read can split a UTF-8 character, a line or a whole event.
+      buffer += decoder.decode(value, { stream: !done });
+      if (done) buffer += "\n\n";
+      const events = buffer.split(/\r?\n\r?\n/);
+      buffer = events.pop() ?? "";
+      for (const event of events) {
+        let type = "message";
+        const lines: string[] = [];
+        for (const line of event.split(/\r?\n/)) {
+          if (line.startsWith("event:")) type = line.slice(6).trim();
+          if (line.startsWith("data:")) lines.push(line.slice(5).trimStart());
+        }
+        if (type !== "message" || !lines.length) continue;
+        const data = lines.join("\n");
+        if (data === "[DONE]") return;
+        let frame: ChatMessage;
+        try {
+          frame = JSON.parse(data);
+        } catch {
+          throw new Error("Invalid chat stream message");
+        }
+        if (typeof frame?.message !== "string") {
+          throw new Error("Invalid chat stream message");
+        }
+        yield frame;
+      }
+      if (done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 /**
  * Generate a unique chat ID
  */
@@ -43,9 +105,7 @@ export const agentApi = {
    */
   async getAll(): Promise<AgentResponse[]> {
     const response = await fetch(`${API_BASE}/agents`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch agents: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch agents");
     return response.json();
   },
 
@@ -60,12 +120,7 @@ export const agentApi = {
       },
       body: JSON.stringify(data),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || errorData.detail || `Failed to create agent: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to create agent");
     return response.json();
   },
 
@@ -74,9 +129,7 @@ export const agentApi = {
    */
   async getById(agentId: string): Promise<AgentResponse> {
     const response = await fetch(`${API_BASE}/agents/${agentId}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch agent: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch agent");
     return response.json();
   },
 
@@ -86,7 +139,7 @@ export const agentApi = {
   async getEditableById(agentId: string): Promise<AgentResponse> {
     const response = await fetch(`${API_BASE}/agents/${agentId}/editable`);
     if (!response.ok) {
-      throw new Error(`Failed to fetch editable agent: ${response.statusText}`);
+      throw await apiError(response, "Failed to fetch editable agent");
     }
     return response.json();
   },
@@ -106,12 +159,7 @@ export const agentApi = {
       },
       body: JSON.stringify(data),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || errorData.detail || `Failed to update agent: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to update agent");
     return response.json();
   },
 
@@ -126,12 +174,7 @@ export const agentApi = {
       method: "POST",
       body: formData,
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail || `Failed to upload picture: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to upload picture");
     return response.json();
   },
 
@@ -143,12 +186,7 @@ export const agentApi = {
     const response = await fetch(`${API_BASE}/agents/${agentId}/archive`, {
       method: "PUT",
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail || `Failed to archive agent: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to archive agent");
   },
 
   /**
@@ -159,13 +197,7 @@ export const agentApi = {
     const response = await fetch(`${API_BASE}/agents/${agentId}/reactivate`, {
       method: "PUT",
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail ||
-          `Failed to reactivate agent: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to reactivate agent");
   },
 };
 
@@ -201,9 +233,7 @@ export const metadataApi = {
    */
   async getLLMs(): Promise<LLMModelInfo[]> {
     const response = await fetch(`${API_BASE}/metadata/llms`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch LLM models: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch LLM models");
     return response.json();
   },
 
@@ -213,9 +243,7 @@ export const metadataApi = {
    */
   async getToolCatalog(): Promise<Record<string, unknown>> {
     const response = await fetch(`${API_BASE}/metadata/tools`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch tool catalog: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch tool catalog");
     return response.json();
   },
 };
@@ -237,9 +265,7 @@ export const chatApi = {
    */
   async listChats(agentId: string): Promise<ChatThread[]> {
     const response = await fetch(`${API_BASE}/agents/${agentId}/chats`);
-    if (!response.ok) {
-      throw new Error(`Failed to list chats: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list chats");
     return response.json();
   },
 
@@ -262,12 +288,7 @@ export const chatApi = {
       headers: hasPayload ? { "Content-Type": "application/json" } : undefined,
       body: hasPayload ? JSON.stringify(payload) : undefined,
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to create chat: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to create chat");
     return response.json();
   },
 
@@ -290,9 +311,7 @@ export const chatApi = {
         body: JSON.stringify({ summary }),
       },
     );
-    if (!response.ok) {
-      throw new Error(`Failed to update chat summary: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to update chat summary");
     return response.json();
   },
 
@@ -307,9 +326,7 @@ export const chatApi = {
         method: "DELETE",
       },
     );
-    if (!response.ok) {
-      throw new Error(`Failed to delete chat: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to delete chat");
   },
 
   /**
@@ -330,9 +347,7 @@ export const chatApi = {
     const response = await fetch(
       `${API_BASE}/agents/${agentId}/chats/${chatId}/messages?${params.toString()}`,
     );
-    if (!response.ok) {
-      throw new Error(`Failed to list messages: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list messages");
     return response.json();
   },
 
@@ -355,12 +370,7 @@ export const chatApi = {
         body: JSON.stringify({ message, stream: false }),
       },
     );
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to send message: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to send message");
     return response.json();
   },
 
@@ -369,69 +379,17 @@ export const chatApi = {
    * POST /agents/{aid}/chats/{chat_id}/messages with stream: true
    * Returns an async generator that yields ChatMessage objects
    */
-  async *sendMessageStream(
+  sendMessageStream(
     agentId: string,
     chatId: string,
     message: string,
     signal?: AbortSignal,
   ): AsyncGenerator<ChatMessage, void, unknown> {
-    const response = await fetch(
+    return streamChat(
       `${API_BASE}/agents/${agentId}/chats/${chatId}/messages`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ message, stream: true }),
-        signal,
-      },
+      message,
+      signal,
     );
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to send message: ${response.statusText}`,
-      );
-    }
-
-    if (!response.body) {
-      throw new Error("No response body for streaming");
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        // Parse SSE events from buffer
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || ""; // Keep incomplete line in buffer
-
-        let eventType = "";
-        for (const line of lines) {
-          if (line.startsWith("event: ")) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith("data: ") && eventType === "message") {
-            const data = line.slice(6);
-            try {
-              const message = JSON.parse(data) as ChatMessage;
-              yield message;
-            } catch {
-              console.warn("Failed to parse SSE message:", data);
-            }
-            eventType = "";
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
   },
 
   /**
@@ -448,6 +406,7 @@ export const chatApi = {
         method: "POST",
       },
     );
+    if (!response.ok) throw await apiError(response, "Failed to cancel generation");
     return response.json();
   },
 };
@@ -531,11 +490,7 @@ export interface DefaultChannelInfo {
 export const channelApi = {
   async getDefaultChannel(): Promise<DefaultChannelInfo> {
     const response = await fetch(`${API_BASE}/lead/channel/default`);
-    if (!response.ok) {
-      throw new Error(
-        `Failed to get default channel: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to get default channel");
     return response.json();
   },
 
@@ -551,18 +506,14 @@ export const channelApi = {
       `${API_BASE}/lead/channel/default/messages?${params.toString()}`,
     );
     if (!response.ok) {
-      throw new Error(
-        `Failed to list default channel messages: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to list default channel messages");
     }
     return response.json();
   },
 
   async listChannels(): Promise<TeamChannel[]> {
     const response = await fetch(`${API_BASE}/lead/channels`);
-    if (!response.ok) {
-      throw new Error(`Failed to list channels: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list channels");
     return response.json();
   },
 
@@ -575,12 +526,7 @@ export const channelApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(config),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to set channel: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to set channel");
     return response.json();
   },
 
@@ -588,16 +534,12 @@ export const channelApi = {
     const response = await fetch(`${API_BASE}/lead/channels/${channelType}`, {
       method: "DELETE",
     });
-    if (!response.ok) {
-      throw new Error(`Failed to delete channel: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to delete channel");
   },
 
   async getWechatQrCode(): Promise<WechatQrCodeResponse> {
     const response = await fetch(`${API_BASE}/wechat/qrcode`);
-    if (!response.ok) {
-      throw new Error(`Failed to get WeChat QR code: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to get WeChat QR code");
     return response.json();
   },
 
@@ -606,9 +548,7 @@ export const channelApi = {
       `${API_BASE}/wechat/qrcode/status?qrcode=${encodeURIComponent(qrcode)}`,
     );
     if (!response.ok) {
-      throw new Error(
-        `Failed to poll WeChat QR status: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to poll WeChat QR status");
     }
     return response.json();
   },
@@ -624,17 +564,13 @@ export const channelApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(credentials),
     });
-    if (!response.ok) {
-      throw new Error(`Failed to connect WeChat: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to connect WeChat");
     return response.json();
   },
 
   async getTelegramStatus(): Promise<TelegramStatus> {
     const response = await fetch(`${API_BASE}/lead/channels/telegram/status`);
-    if (!response.ok) {
-      throw new Error(`Failed to get Telegram status: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to get Telegram status");
     return response.json();
   },
 
@@ -644,7 +580,7 @@ export const channelApi = {
       { method: "DELETE" },
     );
     if (!response.ok) {
-      throw new Error(`Failed to remove from whitelist: ${response.statusText}`);
+      throw await apiError(response, "Failed to remove from whitelist");
     }
   },
 };
@@ -690,9 +626,7 @@ export interface LinkCompleteResponse {
 export const linkApi = {
   async listLinks(): Promise<TeamLinksResponse> {
     const response = await fetch(`${API_BASE}/lead/links`);
-    if (!response.ok) {
-      throw new Error(`Failed to list links: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list links");
     return response.json();
   },
 
@@ -702,12 +636,7 @@ export const linkApi = {
       `${API_BASE}/lead/links/${encodeURIComponent(app)}/connect`,
       { method: "POST" },
     );
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to start linking: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to start linking");
     return response.json();
   },
 
@@ -716,12 +645,7 @@ export const linkApi = {
       `${API_BASE}/lead/links/${encodeURIComponent(linkId)}`,
       { method: "DELETE" },
     );
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to unlink: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to unlink");
   },
 
   // Finish a link attempt: the OAuth landing page relays the
@@ -735,12 +659,7 @@ export const linkApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ connected_account_id: connectedAccountId }),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message || `Failed to complete link: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to complete link");
     return response.json();
   },
 };
@@ -748,17 +667,13 @@ export const linkApi = {
 export const leadApi = {
   async getInfo(): Promise<AgentResponse> {
     const response = await fetch(`${API_BASE}/lead/info`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch lead info: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch lead info");
     return response.json();
   },
 
   async listChats(): Promise<ChatThread[]> {
     const response = await fetch(`${API_BASE}/lead/chats`);
-    if (!response.ok) {
-      throw new Error(`Failed to list lead chats: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list lead chats");
     return response.json();
   },
 
@@ -776,13 +691,7 @@ export const leadApi = {
       headers: hasPayload ? { "Content-Type": "application/json" } : undefined,
       body: hasPayload ? JSON.stringify(payload) : undefined,
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message ||
-          `Failed to create lead chat: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to create lead chat");
     return response.json();
   },
 
@@ -796,9 +705,7 @@ export const leadApi = {
       body: JSON.stringify({ summary }),
     });
     if (!response.ok) {
-      throw new Error(
-        `Failed to update lead chat summary: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to update lead chat summary");
     }
     return response.json();
   },
@@ -807,9 +714,7 @@ export const leadApi = {
     const response = await fetch(`${API_BASE}/lead/chats/${chatId}`, {
       method: "DELETE",
     });
-    if (!response.ok) {
-      throw new Error(`Failed to delete lead chat: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to delete lead chat");
   },
 
   async listMessages(
@@ -824,78 +729,27 @@ export const leadApi = {
     const response = await fetch(
       `${API_BASE}/lead/chats/${chatId}/messages?${params.toString()}`,
     );
-    if (!response.ok) {
-      throw new Error(`Failed to list lead messages: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list lead messages");
     return response.json();
   },
 
-  async *sendMessageStream(
+  sendMessageStream(
     chatId: string,
     message: string,
     signal?: AbortSignal,
   ): AsyncGenerator<ChatMessage, void, unknown> {
-    const response = await fetch(
+    return streamChat(
       `${API_BASE}/lead/chats/${chatId}/messages`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, stream: true }),
-        signal,
-      },
+      message,
+      signal,
     );
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.message ||
-          `Failed to send lead message: ${response.statusText}`,
-      );
-    }
-
-    if (!response.body) {
-      throw new Error("No response body for streaming");
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-
-        let eventType = "";
-        for (const line of lines) {
-          if (line.startsWith("event: ")) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith("data: ") && eventType === "message") {
-            const data = line.slice(6);
-            try {
-              const message = JSON.parse(data) as ChatMessage;
-              yield message;
-            } catch {
-              console.warn("Failed to parse SSE message:", data);
-            }
-            eventType = "";
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
   },
 
   async cancelGeneration(chatId: string): Promise<{ cancelled: boolean }> {
     const response = await fetch(`${API_BASE}/lead/chats/${chatId}/cancel`, {
       method: "POST",
     });
+    if (!response.ok) throw await apiError(response, "Failed to cancel generation");
     return response.json();
   },
 };
@@ -974,9 +828,7 @@ export const activityApi = {
    */
   async getAll(limit: number = 50): Promise<ActivityItem[]> {
     const response = await fetch(`${API_BASE}/activities?limit=${limit}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch activities: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch activities");
     return response.json();
   },
 
@@ -992,9 +844,7 @@ export const activityApi = {
       `${API_BASE}/agents/${agentId}/activities?limit=${limit}`,
     );
     if (!response.ok) {
-      throw new Error(
-        `Failed to fetch agent activities: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to fetch agent activities");
     }
     return response.json();
   },
@@ -1009,9 +859,7 @@ export const postApi = {
    */
   async getAll(limit: number = 50): Promise<PostItem[]> {
     const response = await fetch(`${API_BASE}/posts?limit=${limit}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch posts: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch posts");
     return response.json();
   },
 
@@ -1023,9 +871,7 @@ export const postApi = {
     const response = await fetch(
       `${API_BASE}/agents/${agentId}/posts?limit=${limit}`,
     );
-    if (!response.ok) {
-      throw new Error(`Failed to fetch agent posts: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch agent posts");
     return response.json();
   },
 
@@ -1034,9 +880,7 @@ export const postApi = {
    */
   async getById(postId: string): Promise<PostItem> {
     const response = await fetch(`${API_BASE}/posts/${postId}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch post: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch post");
     return response.json();
   },
 
@@ -1047,9 +891,7 @@ export const postApi = {
     const response = await fetch(
       `${API_BASE}/agents/${agentId}/posts/slug/${slug}`,
     );
-    if (!response.ok) {
-      throw new Error(`Failed to fetch post by slug: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch post by slug");
     return response.json();
   },
 
@@ -1068,7 +910,7 @@ export const postApi = {
 export const subscriptionApi = {
   async list(): Promise<{ agent_id: string }[]> {
     const response = await fetch(`${API_BASE}/subscriptions`);
-    if (!response.ok) throw new Error(`Failed: ${response.statusText}`);
+    if (!response.ok) throw await apiError(response, "Failed");
     return response.json();
   },
 
@@ -1076,14 +918,14 @@ export const subscriptionApi = {
     const response = await fetch(`${API_BASE}/subscriptions/${agentId}`, {
       method: "POST",
     });
-    if (!response.ok) throw new Error(`Failed: ${response.statusText}`);
+    if (!response.ok) throw await apiError(response, "Failed");
   },
 
   async unsubscribe(agentId: string): Promise<void> {
     const response = await fetch(`${API_BASE}/subscriptions/${agentId}`, {
       method: "DELETE",
     });
-    if (!response.ok) throw new Error(`Failed: ${response.statusText}`);
+    if (!response.ok) throw await apiError(response, "Failed");
   },
 };
 
@@ -1093,9 +935,7 @@ export const subscriptionApi = {
 export const publicApi = {
   async getAgents(): Promise<AgentResponse[]> {
     const response = await fetch(`${API_BASE}/public/agents`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch public agents: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch public agents");
     return response.json();
   },
 
@@ -1104,9 +944,7 @@ export const publicApi = {
     if (cursor) params.set("cursor", cursor);
     const response = await fetch(`${API_BASE}/public/timeline?${params}`);
     if (!response.ok) {
-      throw new Error(
-        `Failed to fetch public timeline: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to fetch public timeline");
     }
     return response.json();
   },
@@ -1115,17 +953,13 @@ export const publicApi = {
     const params = new URLSearchParams({ limit: String(limit) });
     if (cursor) params.set("cursor", cursor);
     const response = await fetch(`${API_BASE}/public/posts?${params}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch public posts: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch public posts");
     return response.json();
   },
 
   async getPost(postId: string) {
     const response = await fetch(`${API_BASE}/public/posts/${postId}`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch public post: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch public post");
     return response.json();
   },
 };
@@ -1203,9 +1037,7 @@ export const autonomousApi = {
   async listTasks(): Promise<AutonomousTask[]> {
     const response = await fetch(`${API_BASE}/autonomous`);
     if (!response.ok) {
-      throw new Error(
-        `Failed to list autonomous tasks: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to list autonomous tasks");
     }
     return response.json();
   },
@@ -1222,13 +1054,7 @@ export const autonomousApi = {
       },
       body: JSON.stringify(data),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail ||
-          `Failed to create autonomous task: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to create autonomous task");
     return response.json();
   },
 
@@ -1247,13 +1073,7 @@ export const autonomousApi = {
       },
       body: JSON.stringify(data),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.detail ||
-          `Failed to update autonomous task: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to update autonomous task");
     return response.json();
   },
 
@@ -1263,9 +1083,7 @@ export const autonomousApi = {
    */
   async getTask(taskId: string): Promise<AutonomousTask> {
     const response = await fetch(`${API_BASE}/autonomous/${taskId}`);
-    if (!response.ok) {
-      throw new Error(`Failed to get autonomous task: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to get autonomous task");
     return response.json();
   },
 
@@ -1277,12 +1095,7 @@ export const autonomousApi = {
     const response = await fetch(`${API_BASE}/autonomous/${taskId}/execute`, {
       method: "POST",
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || `Failed to run task: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to run task");
   },
 
   /**
@@ -1299,9 +1112,7 @@ export const autonomousApi = {
     const response = await fetch(
       `${API_BASE}/autonomous/${taskId}/executions${query ? `?${query}` : ""}`,
     );
-    if (!response.ok) {
-      throw new Error(`Failed to list executions: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list executions");
     return response.json();
   },
 
@@ -1317,9 +1128,7 @@ export const autonomousApi = {
       `${API_BASE}/autonomous/${taskId}/executions/${executionId}/messages`,
     );
     if (!response.ok) {
-      throw new Error(
-        `Failed to get execution messages: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to get execution messages");
     }
     return response.json();
   },
@@ -1333,9 +1142,7 @@ export const autonomousApi = {
       method: "DELETE",
     });
     if (!response.ok) {
-      throw new Error(
-        `Failed to delete autonomous task: ${response.statusText}`,
-      );
+      throw await apiError(response, "Failed to delete autonomous task");
     }
   },
 };
@@ -1374,9 +1181,7 @@ export interface WalletUpdateRequest {
 export const walletApi = {
   async listWallets(): Promise<TeamWallet[]> {
     const response = await fetch(`${API_BASE}/wallets`);
-    if (!response.ok) {
-      throw new Error(`Failed to list wallets: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to list wallets");
     return response.json();
   },
 
@@ -1386,12 +1191,7 @@ export const walletApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || errorData.message || `Failed to create wallet: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to create wallet");
     return response.json();
   },
 
@@ -1404,12 +1204,7 @@ export const walletApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || errorData.message || `Failed to update wallet: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to update wallet");
     return response.json();
   },
 
@@ -1417,12 +1212,7 @@ export const walletApi = {
     const response = await fetch(`${API_BASE}/wallets/${walletId}`, {
       method: "DELETE",
     });
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || errorData.message || `Failed to delete wallet: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to delete wallet");
   },
 };
 
@@ -1433,9 +1223,7 @@ export const walletApi = {
 export const memoryApi = {
   async list(): Promise<MemorySummary[]> {
     const response = await fetch(`${API_BASE}/memories`);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch memories: ${response.statusText}`);
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch memories");
     return response.json();
   },
 };
@@ -1447,12 +1235,7 @@ export const memoryApi = {
 export const skillApi = {
   async list(): Promise<TeamSkillWithUsage[]> {
     const response = await fetch(`${API_BASE}/skills`);
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || `Failed to fetch skills: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch skills");
     return response.json();
   },
 
@@ -1460,12 +1243,7 @@ export const skillApi = {
     const response = await fetch(
       `${API_BASE}/skills/${encodeURIComponent(name)}`,
     );
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || `Failed to fetch skill: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to fetch skill");
     return response.json();
   },
 
@@ -1476,11 +1254,6 @@ export const skillApi = {
       `${API_BASE}/skills/${encodeURIComponent(name)}`,
       { method: "DELETE" },
     );
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData.msg || `Failed to delete skill: ${response.statusText}`,
-      );
-    }
+    if (!response.ok) throw await apiError(response, "Failed to delete skill");
   },
 };

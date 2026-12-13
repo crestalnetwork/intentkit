@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
@@ -23,7 +24,7 @@ type chatCreateRequest struct {
 }
 
 type chatUpdateRequest struct {
-	Summary string `json:"summary"`
+	Summary *string `json:"summary"`
 }
 
 type messageRequest struct {
@@ -36,7 +37,7 @@ type messageRequest struct {
 const maxMessageLen = 65535
 
 func (r *messageRequest) validate() error {
-	if r.Message == "" || len(r.Message) > maxMessageLen {
+	if r.Message == "" || utf8.RuneCountInString(r.Message) > maxMessageLen {
 		return validation("Field 'message' must be 1 to 65535 characters")
 	}
 	return nil
@@ -63,6 +64,9 @@ func (t chatThreads) create(c *echo.Context, agentID string) error {
 			return err
 		}
 	}
+	if utf8.RuneCountInString(req.FirstMessage) > maxMessageLen {
+		return validation("Field 'first_message' must be at most 65535 characters")
+	}
 	ctx := c.Request().Context()
 	chat := &models.Chat{AgentID: agentID, UserID: userOf(c)}
 	first := strings.TrimSpace(req.FirstMessage)
@@ -72,7 +76,7 @@ func (t chatThreads) create(c *echo.Context, agentID string) error {
 	}
 	// The model-written title replaces the short one in the background, so
 	// opening a chat never waits on a model call.
-	if len([]rune(first)) > 20 {
+	if utf8.RuneCountInString(first) > 20 {
 		go t.s.retitle(context.WithoutCancel(ctx), chat.ID, chat.Summary, first)
 	}
 	return c.JSON(http.StatusOK, chat)
@@ -99,10 +103,13 @@ func (t chatThreads) update(c *echo.Context, agentID string) error {
 	if err := bind(c, &req); err != nil {
 		return err
 	}
-	if len([]rune(req.Summary)) > 500 {
+	if req.Summary == nil {
+		return validation("Field 'summary' is required")
+	}
+	if utf8.RuneCountInString(*req.Summary) > 500 {
 		return validation("Field 'summary' must be at most 500 characters")
 	}
-	chat.Summary, chat.UpdatedAt = req.Summary, time.Now().UTC()
+	chat.Summary, chat.UpdatedAt = *req.Summary, time.Now().UTC()
 	if err := t.s.env.DB.WithContext(c.Request().Context()).Model(chat).
 		Updates(map[string]any{"summary": chat.Summary, "updated_at": chat.UpdatedAt}).Error; err != nil {
 		return err

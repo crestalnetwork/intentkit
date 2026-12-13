@@ -115,7 +115,7 @@ func (c *Catalog) PickBroadestKnowledge() *ModelInfo {
 func (c *Catalog) ModelIDs() []string {
 	ids := make([]string, 0, len(c.sorted))
 	for _, m := range c.sorted {
-		ids = append(ids, m.ID)
+		ids = append(ids, c.SelectionID(m))
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids)

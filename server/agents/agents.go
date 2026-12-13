@@ -386,9 +386,7 @@ func Validate(ctx context.Context, env *tool.Env, a, prev *models.Agent) error {
 
 func validate(ctx context.Context, db *gorm.DB, cat *llm.Catalog, a, prev *models.Agent) error {
 	if a.Model == "" {
-		if m := cat.PickDefault(); m != nil {
-			a.Model = m.ID
-		}
+		a.Model = cat.SelectionID(cat.PickDefault())
 	}
 	info, err := cat.Get(a.Model)
 	if err != nil {
@@ -399,7 +397,7 @@ func validate(ctx context.Context, db *gorm.DB, cat *llm.Catalog, a, prev *model
 			return err
 		}
 	}
-	a.Model = info.ID
+	a.Model = cat.SelectionID(info)
 	if a.ReasoningEffort != nil && *a.ReasoningEffort != "" && !llm.Effort(*a.ReasoningEffort).Valid() {
 		return invalid("Field 'reasoning_effort' must be one of none, minimal, low, medium, high, xhigh, max")
 	}

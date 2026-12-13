@@ -80,7 +80,7 @@ const FORM_KEYS = Object.keys({
     sub_agent_prompt: 0,
 } satisfies Record<keyof AgentFormValues, unknown>) as (keyof AgentFormValues)[];
 
-/** Reasoning levels are clamped per model server-side (see llm.yaml). */
+/** The Go server clamps reasoning levels per model in server/llm/catalog.yaml. */
 const REASONING_EFFORTS = [
     "none",
     "minimal",
@@ -122,6 +122,12 @@ export function projectAgentToForm(agent: object, catalog?: ToolCatalog): AgentF
     return values as AgentFormValues;
 }
 
+// Go counts Unicode code points. String.length and HTML maxlength count
+// UTF-16 code units, which would reject valid names containing emoji.
+function exceedsLimit(text: string, limit: number): boolean {
+    return text.length > limit && Array.from(text).length > limit;
+}
+
 export function validateAgentForm(
     values: AgentFormValues,
 ): Partial<Record<keyof AgentFormValues, string>> {
@@ -129,8 +135,12 @@ export function validateAgentForm(
 
     if (!values.name?.trim()) {
         errors.name = "Agent name is required";
-    } else if (values.name.length > 50) {
+    } else if (exceedsLimit(values.name, 50)) {
         errors.name = "Must be at most 50 characters";
+    }
+
+    if (values.description && exceedsLimit(values.description, 2000)) {
+        errors.description = "Must be at most 2000 characters";
     }
 
     if (values.slug) {
@@ -143,7 +153,7 @@ export function validateAgentForm(
     }
 
     if (values.system_prompt) {
-        if (values.system_prompt.length > 200000) {
+        if (exceedsLimit(values.system_prompt, 200000)) {
             errors.system_prompt = "Must be at most 200000 characters";
         } else if (LEVEL1_HEADING.test(values.system_prompt)) {
             errors.system_prompt =
@@ -152,7 +162,7 @@ export function validateAgentForm(
     }
 
     if (values.sub_agent_prompt) {
-        if (values.sub_agent_prompt.length > 20000) {
+        if (exceedsLimit(values.sub_agent_prompt, 20000)) {
             errors.sub_agent_prompt = "Must be at most 20000 characters";
         } else if (LEVEL1_LEVEL2_HEADING.test(values.sub_agent_prompt)) {
             errors.sub_agent_prompt =
@@ -252,7 +262,6 @@ export function AgentForm({
                     value={values.name ?? ""}
                     onChange={(v) => set("name", v)}
                     required
-                    maxLength={50}
                     disabled={isSubmitting}
                     error={errors.name}
                 />

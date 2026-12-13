@@ -53,6 +53,7 @@ func Open(ctx context.Context, cfg config.DB, log *zap.Logger) (*gorm.DB, error)
 func OpenDSN(ctx context.Context, dsn string, maxConns int, log *zap.Logger) (*gorm.DB, error) {
 	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		Logger:                 newGormLogger(log),
+		DisableAutomaticPing:   true, // The bounded retry loop below owns the first connection.
 		SkipDefaultTransaction: true,
 		PrepareStmt:            false,
 		TranslateError:         true,
@@ -71,25 +72,28 @@ func OpenDSN(ctx context.Context, dsn string, maxConns int, log *zap.Logger) (*g
 
 	// Wait for the database: containers often start before it accepts
 	// connections.
-	deadline := time.Now().Add(60 * time.Second)
+	wait, stop := context.WithTimeout(ctx, time.Minute)
+	defer stop()
 	for {
-		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		pingCtx, cancel := context.WithTimeout(wait, 3*time.Second)
 		err = sqlDB.PingContext(pingCtx)
 		cancel()
 		if err == nil {
-			break
+			return gdb, nil
 		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("database not reachable: %w", err)
+		if wait.Err() == nil {
+			log.Warn("waiting for database", zap.Error(err))
 		}
-		log.Warn("waiting for database", zap.Error(err))
 		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-wait.Done():
+			_ = sqlDB.Close()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("database not reachable: %w", err)
 		case <-time.After(time.Second):
 		}
 	}
-	return gdb, nil
 }
 
 // Migrate uses the same locked connection for the baseline and SQL migrations.
@@ -128,10 +132,16 @@ func baselineUp(ctx context.Context, sqlDB *sql.Tx) error {
 		_, err := sqlDB.ExecContext(ctx, baselineSQL)
 		return err
 	}
+	// Multiple Alembic heads may represent a partially merged schema.
+	// Never adopt one based on the arbitrary order of rows.
+	var heads int
 	var rev string
-	err := sqlDB.QueryRowContext(ctx, "SELECT version_num FROM alembic_version_intentkit").Scan(&rev)
-	if errors.Is(err, sql.ErrNoRows) || err != nil {
+	err := sqlDB.QueryRowContext(ctx, "SELECT count(*), COALESCE(min(version_num), '') FROM alembic_version_intentkit").Scan(&heads, &rev)
+	if err != nil {
 		return fmt.Errorf("existing schema without a readable Alembic revision: %w", err)
+	}
+	if heads != 1 {
+		return fmt.Errorf("existing schema: expected exactly one Alembic revision, found %d", heads)
 	}
 	switch rev {
 	case "b3f6a9c2d8e4", "c7e2a5d9f3b1":

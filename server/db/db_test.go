@@ -9,10 +9,29 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/crestalnetwork/intentkit/server/db"
 	"github.com/crestalnetwork/intentkit/server/internal/testdb"
 )
+
+func TestOpenDSNWaitsForPostgresUntilCanceled(t *testing.T) {
+	// An empty socket directory simulates Postgres starting after the API.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	core, entries := observer.New(zap.WarnLevel)
+	log := zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+		if e.Message == "waiting for database" {
+			cancel()
+		}
+		return nil
+	}))
+	_, err := db.OpenDSN(ctx, "host="+t.TempDir()+" dbname=postgres user=postgres sslmode=disable", 1, log)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, entries.FilterMessage("waiting for database").Len())
+}
 
 func TestMigrateFreshDatabase(t *testing.T) {
 	gdb := testdb.New(t)
@@ -36,6 +55,17 @@ func TestMigrateRejectsUnknownAlembicRevision(t *testing.T) {
 	err := db.Migrate(context.Background(), gdb)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported_revision")
+}
+
+func TestMigrateRejectsAmbiguousAlembicHeads(t *testing.T) {
+	gdb, _ := testdb.NewWithDSN(t, false)
+	baseline, err := os.ReadFile("baseline.sql")
+	require.NoError(t, err)
+	require.NoError(t, gdb.Exec(string(baseline)).Error)
+	require.NoError(t, gdb.Exec(`CREATE TABLE alembic_version_intentkit (version_num varchar PRIMARY KEY);
+		INSERT INTO alembic_version_intentkit VALUES ('d4a8c1e6b2f9'), ('another_head')`).Error)
+	require.ErrorContains(t, db.Migrate(t.Context(), gdb), "expected exactly one Alembic revision")
+	assert.False(t, gdb.Migrator().HasTable("thread_states"))
 }
 
 // upSQL is the Up section of a migration file, to replay a data migration

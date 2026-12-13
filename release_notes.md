@@ -1,11 +1,15 @@
-## IntentKit 4.0.1
+## IntentKit 4.0.2
 
-- Single-user installations can read attachments behind Basic Auth. The gateway now keeps login credentials out of upstream requests.
-- Search waits for canceled embedding requests to finish when an index is empty or unavailable.
-- Fresh checkouts generate Next.js types before validation. Channel and index regression tests cover asynchronous cleanup.
+- The Go server waits for PostgreSQL on startup and stops an upgrade if a legacy database has an ambiguous migration history.
+- Invalid replacement requests leave agent settings intact. Agents keep the selected provider when several providers share a model ID.
+- The single-user frontend handles fragmented chat streams, shows API errors, resolves uploaded avatars and counts Unicode characters consistently with the Go API.
+- PDF exports preserve line breaks, tabs, backslashes and trailing letters.
+- HTTP traces include the route, method and response status. Server failures link to their logs, and credential-like values in request identifiers are redacted.
 
 ### Deployment
 
-The Go server and single-user frontend use version `4.0.1`. No new database migration is required from 4.0.0. For single-user deployments, use the attached `intentkit-compose-4.0.1.tar.gz` and retain your existing project name, volumes, encryption keys and `.env`. Recreate Caddy if you still use the original 4.0.0 gateway.
+Upgrade the Go server and single-user frontend together to `4.0.2`. There are no new database migrations from 4.0.1. For Docker Compose, use the attached `intentkit-compose-4.0.2.tar.gz` and keep your existing project name, volumes, encryption keys and `.env`.
 
-For older releases, follow the v4 upgrade instructions in the [README](https://github.com/crestalnetwork/intentkit#upgrade-to-v4).
+If multiple providers shared a model ID, review the provider on existing agents. Previously stored short IDs keep their original resolution order. Select the intended provider again if needed.
+
+For older releases, follow the [v4 upgrade instructions](https://github.com/crestalnetwork/intentkit#upgrade-to-v4).

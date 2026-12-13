@@ -32,7 +32,8 @@ func (l *Lead) build(ctx context.Context, teamID string) (*models.Agent, error) 
 	if err != nil {
 		return nil, err
 	}
-	model := l.env.LLM.Catalog().PickLead()
+	cat := l.env.LLM.Catalog()
+	model := cat.PickLead()
 	if model == nil {
 		return nil, xerr.New(http.StatusInternalServerError, "ModelNotFound", "No model is configured for the team lead")
 	}
@@ -47,7 +48,7 @@ func (l *Lead) build(ctx context.Context, teamID string) (*models.Agent, error) 
 		Owner:          t.Owner,
 		TeamID:         &teamID,
 		Name:           &name,
-		Model:          model.ID,
+		Model:          cat.SelectionID(model),
 		SystemPrompt:   &prompt,
 		SearchInternet: new(true),
 		EnableActivity: new(false),

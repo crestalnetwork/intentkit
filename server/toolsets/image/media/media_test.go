@@ -39,25 +39,26 @@ func gifBytes(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func response(body []byte, contentLength int64) *http.Response {
-	return &http.Response{Body: io.NopCloser(bytes.NewReader(body)), ContentLength: contentLength}
-}
-
 func TestReadBody(t *testing.T) {
 	body := bytes.Repeat([]byte("x"), 100)
-	got, err := ReadBody(response(body, 100), 100)
+	read := func(contentLength, limit int64) ([]byte, error) {
+		resp := &http.Response{Body: io.NopCloser(bytes.NewReader(body)), ContentLength: contentLength}
+		defer func() { _ = resp.Body.Close() }()
+		return ReadBody(resp, limit)
+	}
+	got, err := read(100, 100)
 	require.NoError(t, err)
 	assert.Equal(t, body, got)
 
-	got, err = ReadBody(response(body, -1), 100)
+	got, err = read(-1, 100)
 	require.NoError(t, err)
 	assert.Equal(t, body, got, "unknown length")
 
-	_, err = ReadBody(response(body, 100), 99)
+	_, err = read(100, 99)
 	assert.ErrorContains(t, err, "body larger than 99 bytes", "declared length over the cap")
-	_, err = ReadBody(response(body, -1), 99)
+	_, err = read(-1, 99)
 	assert.ErrorContains(t, err, "body larger than", "real length over the cap")
-	_, err = ReadBody(response(body, 10), 99)
+	_, err = read(10, 99)
 	assert.ErrorContains(t, err, "body larger than", "understated length")
 }
 

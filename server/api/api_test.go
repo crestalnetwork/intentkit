@@ -31,12 +31,17 @@ type client struct {
 
 func newLocal(t *testing.T, fm *fakellm.Model) *client {
 	t.Helper()
-	db := testdb.New(t)
 	info := &llm.ModelInfo{ID: "fake", Name: "Fake", Provider: llm.ProviderOpenRouter,
 		ContextLength: 100_000, OutputLength: 1000, Enabled: true, TimeoutSeconds: 60}
 	reg, err := llm.NewRegistry(&config.LLM{}, llm.NewCatalog([]*llm.ModelInfo{info}), http.DefaultClient)
 	require.NoError(t, err)
 	reg.Override(info, fm)
+	return newLocalWithRegistry(t, reg)
+}
+
+func newLocalWithRegistry(t *testing.T, reg *llm.Registry) *client {
+	t.Helper()
+	db := testdb.New(t)
 	env := &tool.Env{
 		Config:   &config.Config{MaxConcurrentRuns: 4, MaxSteps: 5},
 		DB:       db,
@@ -75,6 +80,92 @@ func (c *client) do(method, path string, body any, out any) int {
 		require.NoError(c.t, json.Unmarshal(data, out), string(data))
 	}
 	return resp.StatusCode
+}
+
+func TestEmptyModelCatalogReturnsList(t *testing.T) {
+	cfg := &config.Config{}
+	catalog, err := llm.LoadCatalog(&cfg.LLM)
+	require.NoError(t, err)
+	reg, err := llm.NewRegistry(&cfg.LLM, catalog, http.DefaultClient)
+	require.NoError(t, err)
+	h, err := New(Options{Env: &tool.Env{Config: cfg, LLM: reg, Log: zap.NewNop()}, Mode: ModeLocal})
+	require.NoError(t, err)
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/metadata/llms", nil))
+	require.Equal(t, http.StatusOK, res.Code)
+	assert.JSONEq(t, "[]", res.Body.String())
+}
+
+func TestModelSelectionPreservesProvider(t *testing.T) {
+	var infos []*llm.ModelInfo
+	for _, provider := range []llm.Provider{llm.ProviderOpenAICompatible, llm.ProviderAnthropicCompatible} {
+		infos = append(infos, &llm.ModelInfo{ID: "shared", Name: "Shared", Provider: provider,
+			ContextLength: 100_000, OutputLength: 1000, Enabled: true, TimeoutSeconds: 60})
+	}
+	cat := llm.NewCatalog(infos)
+	reg, err := llm.NewRegistry(&config.LLM{}, cat, http.DefaultClient)
+	require.NoError(t, err)
+	for _, info := range infos {
+		reg.Override(info, &fakellm.Model{Script: func(int, fantasy.Call) []fantasy.StreamPart {
+			return fakellm.TextParts(string(info.Provider))
+		}})
+	}
+	c := newLocalWithRegistry(t, reg)
+	var rows []llm.ModelInfo
+	require.Equal(t, http.StatusOK, c.do(http.MethodGet, "/metadata/llms", nil, &rows))
+	require.Len(t, rows, 2)
+	assert.NotEqual(t, rows[0].ID, rows[1].ID)
+	assert.ElementsMatch(t, []string{rows[0].ID, rows[1].ID}, cat.ModelIDs())
+	for _, row := range rows {
+		selected, err := cat.Get(row.ID)
+		require.NoError(t, err)
+		assert.Equal(t, row.Provider, selected.Provider)
+	}
+
+	// A bare ID still uses the old default. An explicit choice of the
+	// other provider must survive saving, editing and running the agent.
+	preferred, err := cat.Get("shared")
+	require.NoError(t, err)
+	require.Equal(t, llm.ProviderAnthropicCompatible, preferred.Provider)
+	choice := infos[0].Key()
+	require.Equal(t, http.StatusCreated, c.do(http.MethodPost, "/agents", map[string]any{"id": "choice", "model": choice}, nil))
+	require.Equal(t, http.StatusOK, c.do(http.MethodPatch, "/agents/choice", map[string]any{"name": "Choice"}, nil))
+	var edited models.Agent
+	require.Equal(t, http.StatusOK, c.do(http.MethodGet, "/agents/choice/editable", nil, &edited))
+	assert.Equal(t, choice, edited.Model)
+	var chat models.Chat
+	require.Equal(t, http.StatusOK, c.do(http.MethodPost, "/agents/choice/chats", nil, &chat))
+	var replies []models.ChatMessage
+	require.Equal(t, http.StatusOK, c.do(http.MethodPost, "/agents/choice/chats/"+chat.ID+"/messages", map[string]any{"message": "hi"}, &replies))
+	require.Len(t, replies, 1)
+	assert.Equal(t, string(llm.ProviderOpenAICompatible), replies[0].Message)
+}
+
+func TestInvalidAgentReplacementPreservesSettings(t *testing.T) {
+	c := newLocal(t, &fakellm.Model{})
+	require.Equal(t, http.StatusCreated, c.do(http.MethodPost, "/agents", map[string]any{"id": "keep", "name": "Original"}, nil))
+	// A truncated read of the oversized request leaves a valid JSON object.
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"missing", "", http.StatusUnprocessableEntity},
+		{"null", "null", http.StatusUnprocessableEntity},
+		{"oversized", "{}" + strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodPut, c.base+"/agents/keep", strings.NewReader(tc.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			res, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = res.Body.Close() }()
+			assert.Equal(t, tc.status, res.StatusCode)
+			var current map[string]any
+			require.Equal(t, http.StatusOK, c.do(http.MethodGet, "/agents/keep", nil, &current))
+			assert.Equal(t, "Original", current["name"])
+		})
+	}
 }
 
 func TestErrorShape(t *testing.T) {
@@ -200,4 +291,34 @@ func TestMessageValidation(t *testing.T) {
 		map[string]any{"message": ""}, &e))
 	assert.Equal(t, "ValidationError", e.Error)
 	assert.Equal(t, http.StatusUnprocessableEntity, c.do(http.MethodGet, "/agents/val/chats/"+chat.ID+"/messages?limit=0", nil, &e))
+}
+
+func TestMessageLengthCountsCharacters(t *testing.T) {
+	for _, char := range []string{"a", "中", "🌍"} {
+		maximum := strings.Repeat(char, maxMessageLen)
+		assert.NoError(t, (&messageRequest{Message: maximum}).validate())
+		assert.Error(t, (&messageRequest{Message: maximum + char}).validate())
+	}
+}
+
+func TestChatTitleValidation(t *testing.T) {
+	c := newLocal(t, &fakellm.Model{})
+	const path = "/agents/title/chats"
+	require.Equal(t, http.StatusCreated, c.do(http.MethodPost, "/agents", map[string]any{"id": "title"}, nil))
+	assert.Equal(t, http.StatusUnprocessableEntity, c.do(http.MethodPost, path, map[string]any{
+		"first_message": strings.Repeat("中", maxMessageLen+1),
+	}, nil))
+	var chat models.Chat
+	require.Equal(t, http.StatusOK, c.do(http.MethodPost, path, map[string]any{"first_message": "原始标题"}, &chat))
+	for _, body := range []map[string]any{{}, {"summary": nil}, {"summary": strings.Repeat("中", 501)}} {
+		assert.Equal(t, http.StatusUnprocessableEntity, c.do(http.MethodPatch, path+"/"+chat.ID, body, nil))
+	}
+	var chats []models.Chat
+	require.Equal(t, http.StatusOK, c.do(http.MethodGet, path, nil, &chats))
+	require.Len(t, chats, 1)
+	assert.Equal(t, "原始标题", chats[0].Summary)
+	for _, summary := range []string{strings.Repeat("中", 500), ""} {
+		require.Equal(t, http.StatusOK, c.do(http.MethodPatch, path+"/"+chat.ID, map[string]any{"summary": summary}, &chat))
+		assert.Equal(t, summary, chat.Summary)
+	}
 }

@@ -8,10 +8,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/crestalnetwork/intentkit/server/content"
 	"github.com/labstack/echo/v5"
 	"github.com/signintech/gopdf"
 	"golang.org/x/image/font/gofont/goregular"
+
+	"github.com/crestalnetwork/intentkit/server/content"
 )
 
 // The container includes a CJK font. Standalone binaries also work without it.
@@ -23,6 +24,11 @@ var postFont = sync.OnceValue(func() []byte {
 	return b
 })
 
+func postLines(p *content.Post) []string {
+	text := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\t", "    ").Replace(p.Title + "\n\n" + p.Markdown)
+	return strings.Split(text, "\n")
+}
+
 // Render plain text without following links or fetching untrusted resources.
 func renderPDF(p *content.Post) ([]byte, error) {
 	var doc gopdf.GoPdf
@@ -32,10 +38,8 @@ func renderPDF(p *content.Post) ([]byte, error) {
 	}
 	doc.AddPage()
 	y := 55.0
-	lines := strings.Split(p.Title+"\\n\\n"+p.Markdown, "\\n")
-	for i, line := range lines {
+	for i, line := range postLines(p) {
 		size := 11
-		line = strings.TrimRight(line, "\\r")
 		if i == 0 || strings.HasPrefix(line, "#") {
 			size = 16
 			line = strings.TrimLeft(line, "# ")
@@ -47,7 +51,7 @@ func renderPDF(p *content.Post) ([]byte, error) {
 			y += 10
 			continue
 		}
-		rows, err := doc.SplitTextWithWordWrap(strings.ReplaceAll(line, "\\t", "    "), 490)
+		rows, err := doc.SplitTextWithWordWrap(line, 490)
 		if err != nil {
 			return nil, err
 		}
@@ -64,7 +68,7 @@ func renderPDF(p *content.Post) ([]byte, error) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := doc.Write(&buf); err != nil {
+	if _, err := doc.WriteTo(&buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

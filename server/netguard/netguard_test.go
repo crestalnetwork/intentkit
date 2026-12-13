@@ -50,13 +50,15 @@ func TestTransportDefaultsUserAgent(t *testing.T) {
 	tr := &checkingTransport{base: base}
 	req, err := http.NewRequest(http.MethodGet, "https://example.com/a.png", nil)
 	require.NoError(t, err)
-	_, err = tr.RoundTrip(req)
+	resp, err := tr.RoundTrip(req)
 	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 	assert.Empty(t, req.Header.Get("User-Agent"), "the caller's request is left alone")
 
 	req.Header.Set("User-Agent", "custom")
-	_, err = tr.RoundTrip(req)
+	resp, err = tr.RoundTrip(req)
 	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 	assert.Equal(t, []string{UserAgent, "custom"}, base.ua)
 }
 
@@ -64,7 +66,10 @@ func TestClientBlocksLoopbackAtDial(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
 	defer srv.Close()
 	c := NewClient(5 * time.Second)
-	_, err := Get(context.Background(), c, srv.URL)
+	resp, err := Get(context.Background(), c, srv.URL)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrBlocked), err.Error())
 }

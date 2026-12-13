@@ -123,6 +123,9 @@ func run(mode api.Mode, cmd string) error {
 	if err != nil {
 		return err
 	}
+	if sqlDB, err := gdb.DB(); err == nil {
+		defer func() { _ = sqlDB.Close() }()
+	}
 	switch cmd {
 	case "check":
 		results, err := accountcheck.Check(ctx, gdb)
@@ -293,9 +296,6 @@ func run(mode api.Mode, cmd string) error {
 		log.Warn("runs still active at shutdown")
 	}
 	mcp.For(env).Close()
-	if sqlDB, err := gdb.DB(); err == nil {
-		_ = sqlDB.Close()
-	}
 	return nil
 }
 

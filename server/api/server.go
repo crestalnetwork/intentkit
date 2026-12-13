@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/crestalnetwork/intentkit/server/tracing"
 	"github.com/hack-fan/x/xerr"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
@@ -26,6 +25,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/engine"
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/tool"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // Mode selects the route set.
@@ -86,13 +86,13 @@ func New(o Options) (*echo.Echo, error) {
 	}
 	e := echo.New()
 	e.HTTPErrorHandler = s.handleError
-	e.Use(middleware.Recover())
+	// Recover inside the request span so a panic is recorded as a 500.
+	e.Use(s.requestLog, middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
 		AllowMethods: []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions},
 		AllowHeaders: []string{"*"},
 	}))
-	e.Use(s.requestLog)
 
 	s.commonRoutes(e)
 	for path, h := range o.Webhooks {
@@ -142,7 +142,8 @@ func (s *Server) handleError(c *echo.Context, err error) {
 		body = apiError{Error: key, Msg: msg}
 	}
 	if status >= 500 {
-		s.log.Error("request failed", zap.String("path", c.Request().URL.Path), zap.Error(err))
+		tracing.Context(s.log, c.Request().Context()).Error("request failed",
+			zap.String("route", c.Path()), zap.Int("status", status), zap.Error(err))
 	}
 	if c.Request().Method == http.MethodHead {
 		_ = c.NoContent(status)
@@ -158,15 +159,32 @@ func (s *Server) requestLog(next echo.HandlerFunc) echo.HandlerFunc {
 			return next(c)
 		}
 		start := time.Now()
-		ctx, end := tracing.Operation(c.Request().Context(), "http "+path)
+		method := c.Request().Method
+		switch method {
+		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
+			http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		default:
+			method = "_OTHER"
+		}
+		ctx, end := tracing.StartHTTP(c.Request().Context(), method, path)
 		c.SetRequest(c.Request().WithContext(ctx))
 		err := next(c)
-		end(err)
+		if err != nil {
+			// Echo normally handles errors after middleware unwinds. Render
+			// the error here to capture the final status and correlate its log.
+			c.Echo().HTTPErrorHandler(c, err)
+		}
+		status := http.StatusOK
+		if res, unwrapErr := echo.UnwrapResponse(c.Response()); unwrapErr == nil && res.Committed {
+			status = res.Status
+		}
+		end(status)
 		d := time.Since(start)
 		if err != nil || d > 5*time.Second && !strings.HasSuffix(path, "/messages") {
-			tracing.Context(s.log, ctx).Info("request", zap.String("method", c.Request().Method), zap.String("route", path), zap.Duration("elapsed", d), zap.Error(err))
+			tracing.Context(s.log, ctx).Info("request", zap.String("method", method), zap.String("route", path),
+				zap.Int("status", status), zap.Duration("elapsed", d), zap.Error(err))
 		}
-		return err
+		return nil
 	}
 }
 

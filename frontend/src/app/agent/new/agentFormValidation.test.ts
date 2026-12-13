@@ -66,18 +66,22 @@ describe("name rule", () => {
     });
 });
 
-describe("description", () => {
-    it("has no length limit, matching the server", () => {
-        const errors = validateAgentForm({ name: "T", description: "a".repeat(50000) });
-        expect(errors.description).toBeUndefined();
+describe("Go field limits", () => {
+    it.each([
+        ["name", 50],
+        ["description", 2000],
+        ["system_prompt", 200000],
+        ["sub_agent_prompt", 20000],
+    ] as const)("counts Unicode code points in %s", (field, limit) => {
+        const value = "a".repeat(limit - 1) + "🌍";
+        expect(validateAgentForm({ name: "T", [field]: value })[field]).toBeUndefined();
+        expect(validateAgentForm({ name: "T", [field]: value + "中" })[field]).toBeDefined();
     });
 });
 
 describe("cleanAgentPayload", () => {
-    it("always sends a model on create so the server can pick its default", () => {
-        // `model` is required by the API; omitting the key is a 422, whereas ""
-        // routes to pick_default_model().
-        expect(cleanAgentPayload({ name: "T" }, "create").model).toBe("");
+    it("leaves an unselected model to the server default on create", () => {
+        expect(cleanAgentPayload({ name: "T" }, "create")).not.toHaveProperty("model");
     });
 
     it("keeps an explicitly chosen model on create", () => {

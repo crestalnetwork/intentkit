@@ -41,7 +41,7 @@ type subAgent struct {
 func (d *subAgent) render(cat *llm.Catalog) {
 	purpose, principles, rules := d.sections(cat)
 	d.prompt = composeSystemPrompt(purpose, "", principles, rules)
-	d.model = modelID(cat.PickDefault())
+	d.model = cat.SelectionID(cat.PickDefault())
 }
 
 var systemOwner = models.SystemID
@@ -109,16 +109,10 @@ func subAgentDefs(t *leadTools) []*subAgent {
 	}
 }
 
-func modelID(m *llm.ModelInfo) string {
-	if m == nil {
-		return ""
-	}
-	return m.ID
-}
-
 // modelSelectionSection resolves the deployment's recommended models and
 // supported ids (fixed for the lifetime of a deployment).
 func modelSelectionSection(cat *llm.Catalog) string {
+	modelID := cat.SelectionID
 	recommended := "- Default workhorse: `" + modelID(cat.PickDefault()) + "`\n" +
 		"- Lite (cheap & fast, simple tasks): `" + modelID(cat.PickLite()) + "`\n" +
 		"- Smartest (complex reasoning): `" + modelID(cat.PickSmartest()) + "`\n" +

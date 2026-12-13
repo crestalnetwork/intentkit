@@ -69,7 +69,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"url": f.webhook[token]}
 		f.mu.Unlock()
 	case "getUpdates":
-		wait := time.Duration(params["timeout"].(float64)) * time.Second
+		wait := time.Duration(params["timeout"].(float64) * float64(time.Second))
 		select {
 		case batch := <-f.updates:
 			result = batch

@@ -359,11 +359,24 @@ func (c *Catalog) Get(id string) (*ModelInfo, error) {
 	return c.models[key], nil
 }
 
-// Resolve returns the live catalog id for id; unknown ids are returned
-// unchanged so stored configs read back with the id the model picker knows.
+// SelectionID is the ID to store on an agent and show in model pickers.
+// Keep the short ID unless it would select a different provider.
+func (c *Catalog) SelectionID(m *ModelInfo) string {
+	if m == nil {
+		return ""
+	}
+	if m.BYOK == "" {
+		if key, ok := c.resolveKey(m.ID); ok && key != m.Key() {
+			return m.Key()
+		}
+	}
+	return m.ID
+}
+
+// Resolve returns the current selection ID and preserves unknown IDs.
 func (c *Catalog) Resolve(id string) string {
 	if m, err := c.Get(id); err == nil {
-		return m.ID
+		return c.SelectionID(m)
 	}
 	return id
 }

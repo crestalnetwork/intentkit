@@ -35,6 +35,30 @@ test("a rejected save brings the first invalid field into view", async ({ page, 
   expect(unmatched).toEqual([]);
 });
 
+test("the editor accepts Go character limits without truncating emoji", async ({ page, baseURL }) => {
+  const unmatched = await open(page, baseURL, EDIT, "Display name of the agent");
+  const name = "A".repeat(49) + "🌍";
+  const description = "中".repeat(1999) + "🌍";
+  const patches: Record<string, unknown>[] = [];
+  await page.route("**/agents/market-analyst", (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    patches.push(route.request().postDataJSON());
+    return route.fulfill({ json: {} });
+  });
+  await page.getByLabel("Agent Name").fill(name);
+  await page.locator("#description").fill(description + "X");
+  const save = page.getByRole("button", { name: "Save Changes" });
+  await save.click();
+  await expect(page.getByText("Must be at most 2000 characters")).toBeVisible();
+  expect(patches).toHaveLength(0);
+
+  await page.locator("#description").fill(description);
+  await save.click();
+  await expect(page).toHaveURL(/\/agent\/market-analyst(\?|$)/);
+  expect(patches).toMatchObject([{ name, description }]);
+  expect(unmatched).toEqual([]);
+});
+
 test("toolset switches save the enabled toolsets", async ({ page, baseURL }) => {
   // Riddle Artist predates toolsets: its legacy image tool turns Image Generation on.
   const unmatched = await open(page, baseURL, "/agent/riddle-artist/edit", "Display name of the agent");

@@ -52,6 +52,7 @@ func (s *Server) commonRoutes(e *echo.Echo) {
 
 type modelView struct {
 	*llm.ModelInfo
+	ID           string `json:"id"`
 	ProviderName string `json:"provider_name"`
 }
 
@@ -61,8 +62,15 @@ func (s *Server) listModels(c *echo.Context) error {
 
 // modelViews appends the views of list to out.
 func (s *Server) modelViews(out []modelView, list []*llm.ModelInfo) []modelView {
+	if out == nil {
+		out = make([]modelView, 0, len(list))
+	}
 	for _, m := range list {
-		out = append(out, modelView{ModelInfo: m, ProviderName: s.env.LLM.ProviderName(m)})
+		out = append(out, modelView{
+			ModelInfo:    m,
+			ID:           s.env.LLM.Catalog().SelectionID(m),
+			ProviderName: s.env.LLM.ProviderName(m),
+		})
 	}
 	return out
 }
@@ -84,7 +92,7 @@ type toolsetView struct {
 }
 
 func (s *Server) toolsetViews() []toolsetView {
-	var out []toolsetView
+	out := []toolsetView{}
 	for _, ts := range tool.All() {
 		if !ts.IsAvailable(s.env) {
 			continue

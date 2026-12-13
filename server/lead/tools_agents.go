@@ -257,11 +257,12 @@ type modelSummary struct {
 }
 
 func (l *Lead) modelSummaries() []modelSummary {
-	all := l.env.LLM.Catalog().All()
+	cat := l.env.LLM.Catalog()
+	all := cat.All()
 	out := make([]modelSummary, 0, len(all))
 	for _, m := range all {
 		s := modelSummary{
-			ID: m.ID, Name: m.Name, Provider: string(m.Provider),
+			ID: cat.SelectionID(m), Name: m.Name, Provider: string(m.Provider),
 			ContextLength: m.ContextLength, OutputLength: m.OutputLength,
 			Intelligence: m.Intelligence, Speed: m.Speed,
 			InputPrice:         "$" + m.InputPrice.String() + "/1M",

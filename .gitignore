@@ -17,19 +17,32 @@ rustfs_data/
 # Local environments and editors
 .DS_Store
 .idea/
-.vscode/
+.vscode
 .zed/
-.cursor/
-.mcp.json
 .obsidian/
 .worktrees/
-CLAUDE.local.md
-.claude/scheduled_tasks.lock
 .venv/
 __pycache__/
 .*_cache/
 *.pyc
 
-.vscode
+# Machine-specific agent settings, permissions and runtime state
+.cursor/
+.mcp.json
+.codex/config.toml
+.agents/rules/local.md
+CLAUDE.local.md
+.claude/settings.json
+.claude/settings.local.json
+.claude/scheduled_tasks.*
+.claude/routines/.state/
+.claude/worktrees/
+.claude/checkpoints/
+.claude/mailbox/
+.claude/agent-registry.json
+.claude/agent-memory-local/
+.claude/first-run
+.claude/assistant-daemon-state.json
+
 /integrations/tmp/
 /scripts/*.yaml

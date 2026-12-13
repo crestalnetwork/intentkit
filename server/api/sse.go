@@ -11,10 +11,9 @@ import (
 )
 
 // streamRun writes a run's frames as server-sent events, one complete chat
-// message per event, ending with [DONE]. Each event is written and flushed
-// in one piece because clients parse event and data lines per read. A
-// client that goes away detaches from the run, which keeps going and saves
-// its results.
+// message per event, ending with [DONE]. Flush each event promptly. The
+// transport can split or combine events. A disconnected client detaches
+// from the run, which keeps going and saves its results.
 func streamRun(c *echo.Context, run *engine.Run) error {
 	w := c.Response()
 	h := w.Header()

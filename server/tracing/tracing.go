@@ -5,13 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/crestalnetwork/intentkit/server/textutil"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 	"maps"
 	"slices"
 	"sync/atomic"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/crestalnetwork/intentkit/server/textutil"
 )
 
 var (
@@ -69,12 +71,14 @@ func StartRun(ctx context.Context, r Run) (context.Context, *RunSpan) {
 		return ctx, nil
 	}
 	info := &runInfo{}
-	info.attrs = []attribute.KeyValue{attribute.String("session.id", r.SessionID), attribute.StringSlice("intentkit.tags", r.Tags)}
+	// Identifiers such as app_id can come from the request even when
+	// content capture is off. Filter them before child spans inherit them.
+	info.attrs = []attribute.KeyValue{attribute.String("session.id", scrub(r.SessionID)), attribute.StringSlice("intentkit.tags", r.Tags)}
 	if r.UserID != "" {
-		info.attrs = append(info.attrs, attribute.String("user.id", r.UserID))
+		info.attrs = append(info.attrs, attribute.String("user.id", scrub(r.UserID)))
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.Metadata)) {
-		info.attrs = append(info.attrs, attribute.String("intentkit."+k, r.Metadata[k]))
+		info.attrs = append(info.attrs, attribute.String("intentkit."+k, scrub(r.Metadata[k])))
 	}
 	ctx, span := tracer().Start(ctx, "invoke_agent", trace.WithAttributes(info.attrs...))
 	span.SetAttributes(attribute.String("gen_ai.operation.name", "invoke_agent"))

@@ -2,11 +2,22 @@ package api
 
 import (
 	"bytes"
-	"github.com/crestalnetwork/intentkit/server/content"
-	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/crestalnetwork/intentkit/server/content"
 )
+
+func TestPostLines(t *testing.T) {
+	p := &content.Post{}
+	p.Title = "Developer"
+	p.Markdown = "## Chapter\r\nOpen\tFile\nFolder C:\\new\\test\rFinal letter"
+	require.Equal(t, []string{
+		"Developer", "", "## Chapter", "Open    File", "Folder C:\\new\\test", "Final letter",
+	}, postLines(p))
+}
 
 func TestMultiPagePDF(t *testing.T) {
 	p := &content.Post{}
