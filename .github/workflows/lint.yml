@@ -29,7 +29,7 @@ jobs:
       INTENTKIT_TEST_PG: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
       INTENTKIT_TEST_REDIS: redis://127.0.0.1:6379
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The Go build cache and race-enabled test binaries can exhaust the
       # smaller hosted runners. This job never builds Android applications.
       - name: Reserve space for Go tests
@@ -37,7 +37,7 @@ jobs:
         run: |
           sudo rm -rf -- /usr/local/lib/android/sdk
           df -h .
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
@@ -49,6 +49,19 @@ jobs:
           docker compose --env-file .env.example config -q
           APP_DOMAIN=example.com TLS_EMAIL=admin@example.com BASIC_AUTH_USER=test BASIC_AUTH_PASSWORD=test ENCRYPTION_KEYS=test docker compose --env-file .env.example -f deployment/docker-compose.yml config -q
         working-directory: .
+      - name: Validate release checks and isolation
+        working-directory: .
+        run: |
+          bash -n .github/scripts/acceptance.sh
+          node --check .github/scripts/acceptance.mjs
+          export ARCH=amd64 RELEASE_TAG=v0.0.0
+          export SERVER_DIGEST="sha256:$(printf '%064d' 1)"
+          export FRONTEND_DIGEST="sha256:$(printf '%064d' 2)"
+          bash .github/scripts/acceptance.sh --check
+          if SERVER_DIGEST=latest bash .github/scripts/acceptance.sh --check; then
+            echo 'Expected the release check to reject a mutable server tag' >&2
+            exit 1
+          fi
   frontend:
     permissions:
       contents: read
@@ -57,10 +70,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Set up Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 24
         cache: npm

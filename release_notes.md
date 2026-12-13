@@ -1,12 +1,11 @@
-## IntentKit 4.0.7
+## IntentKit 4.0.8
 
-- The new `search_memory` tool can retrieve up to five active findings by phrase for the current team's subject facts or the current scheduled task's tracking topics. It excludes evidence, personal and channel memory, and findings at or before the most recent statement on the topic.
-- Summaries reserve space for up to twelve recent statements within the same fifty-entry limit. Older findings use shorter evidence excerpts. When a claim exceeds 300 characters within the existing grace period, its ending is kept if the evidence field has room.
-- Overlapping rebuilds of the same memory snapshot share one model call. An empty model response leaves the existing summary and new entries available for recovery. Prompt reads use a consistent snapshot and Redis invalidates the other replicas' caches.
-- Tool spans report synthesis outcomes, prompt lengths and clipping counts without memory content.
+- Each native release build now boots the server image by digest on a private Compose network before publishing tags. It exercises readiness, upload and retrieval, streamed agent and lead chats, tool execution, memory across chats, migration and ledger checks with an offline model.
+- Public builds also start the matching frontend and Caddy, verify the embedded version, test authenticated TLS routes, and fetch JavaScript and CSS. Both CPU architectures must pass before the stable tags move.
+- Compose files pin PostgreSQL, Redis, Caddy and RustFS by multi-platform digest where used. RustFS is fixed at 1.0.7. Release and verification workflows pin the GitHub Actions they run by commit.
 
 ### Deployment
 
-No schema or configuration change is required from 4.0.6. Existing entries remain unchanged. Replicas use the configured Redis to coordinate rebuilds and invalidate cached memory. Single-instance deployments can continue without Redis. For Docker Compose, use the attached `intentkit-compose-4.0.7.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
+No IntentKit schema change is required from 4.0.7. If you used `rustfs/rustfs:latest`, check your installed version and test the pinned image against a backup before replacing your storage container. Keep a copy of the original Compose file and storage volume until you verify reads and writes. For Docker Compose, use the attached `intentkit-compose-4.0.8.tar.gz` and retain your project name, volumes, encryption keys and `.env`.
 
 For older releases, follow the [v4 upgrade instructions](https://github.com/crestalnetwork/intentkit#upgrade-to-v4).

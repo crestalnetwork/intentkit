@@ -1,0 +1,39 @@
+# Merged into a clean copy of deployment/docker-compose.yml.
+networks:
+  default:
+    internal: true
+
+services:
+  caddy:
+    ports: !reset []
+    networks:
+      default:
+        aliases: [gateway.test]
+
+  api:
+    image: ${SERVER_IMAGE:?required}
+    environment:
+      SCHEDULER_ENABLED: "false"
+      OPENAI_COMPATIBLE_API_KEY: offline-only
+      OPENAI_COMPATIBLE_PROVIDER: fixture
+      OPENAI_COMPATIBLE_BASE_URL: http://probe:9595/v1
+      OPENAI_COMPATIBLE_MODEL: offline-chat
+      OPENAI_COMPATIBLE_MODEL_LITE: offline-lite
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-unused}
+
+  # Keep the production health commands, shorten startup polling in CI.
+  rustfs:
+    healthcheck:
+      interval: 3s
+      retries: 20
+
+  probe:
+    image: node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    volumes:
+      - ./checks:/checks:ro
+    environment:
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD}
+    command: ["node", "/checks/acceptance.mjs"]
