@@ -3,8 +3,6 @@ package tracing
 import (
 	"context"
 	"errors"
-	"go.opentelemetry.io/otel/codes"
-
 	"testing"
 
 	"github.com/shopspring/decimal"
@@ -14,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -102,9 +101,24 @@ func TestRunGenerationAndTool(t *testing.T) {
 		assert.Equal(t, "u", s["user.id"].AsString())
 	}
 	assert.InDelta(t, 0.4, root["intentkit.cache_hit_rate"].AsFloat64(), 0.000001)
+	assert.True(t, root["intentkit.run.root"].AsBool())
 	assert.Equal(t, spans[2].SpanContext().TraceID(), spans[0].SpanContext().TraceID(), "one trace per run")
 	assert.EqualValues(t, 100, run.info.input.Load())
 	assert.EqualValues(t, 40, run.info.cached.Load())
+}
+
+func TestCancelledRunsDoNotLookLikeProviderFailures(t *testing.T) {
+	ended := record(t)
+	_, run := StartRun(t.Context(), Run{})
+	run.End("", context.Canceled)
+	_, timeout := StartTool(t.Context(), "read", "")
+	timeout("", context.DeadlineExceeded)
+	spans := ended()
+	require.Len(t, spans, 2)
+	assert.True(t, attrs(spans[0])["intentkit.cancelled"].AsBool())
+	assert.False(t, attrs(spans[0])["intentkit.run.root"].AsBool())
+	assert.Equal(t, codes.Unset, spans[0].Status().Code)
+	assert.Equal(t, codes.Error, spans[1].Status().Code)
 }
 
 func TestSubAgentRunInheritsTrace(t *testing.T) {

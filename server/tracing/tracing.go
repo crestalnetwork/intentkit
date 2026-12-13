@@ -52,6 +52,10 @@ func spanAttrs(ctx context.Context) []attribute.KeyValue {
 
 // Never export provider error bodies or raw SQL.
 func status(span trace.Span, err error) {
+	if errors.Is(err, context.Canceled) {
+		span.SetAttributes(attribute.Bool("intentkit.cancelled", true))
+		return
+	}
 	if err != nil {
 		span.SetStatus(codes.Error, "")
 		span.SetAttributes(attribute.String("error.type", fmt.Sprintf("%T", err)))
@@ -62,7 +66,6 @@ func status(span trace.Span, err error) {
 type RunSpan struct {
 	span trace.Span
 	info *runInfo
-	root bool
 }
 
 // StartRun opens the run span. With tracing disabled it returns ctx and a
@@ -82,11 +85,11 @@ func StartRun(ctx context.Context, r Run) (context.Context, *RunSpan) {
 		info.attrs = append(info.attrs, attribute.String("intentkit."+k, scrub(r.Metadata[k])))
 	}
 	ctx, span := tracer().Start(ctx, "invoke_agent", trace.WithAttributes(info.attrs...))
-	span.SetAttributes(attribute.String("gen_ai.operation.name", "invoke_agent"))
+	span.SetAttributes(attribute.String("gen_ai.operation.name", "invoke_agent"), attribute.Bool("intentkit.run.root", r.Root))
 	if capture.Load() {
 		span.SetAttributes(attribute.String("intentkit.input", scrub(r.Input)))
 	}
-	return context.WithValue(ctx, runKey{}, info), &RunSpan{span: span, info: info, root: r.Root}
+	return context.WithValue(ctx, runKey{}, info), &RunSpan{span: span, info: info}
 }
 
 // End closes the run span with its final output.

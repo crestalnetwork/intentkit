@@ -125,6 +125,9 @@ func run(mode api.Mode, cmd string) error {
 	}
 	if sqlDB, err := gdb.DB(); err == nil {
 		defer func() { _ = sqlDB.Close() }()
+		if err := tracing.ObserveDB(sqlDB); err != nil {
+			log.Warn("database metrics unavailable", zap.Error(err))
+		}
 	}
 	switch cmd {
 	case "check":

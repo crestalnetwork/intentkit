@@ -2,11 +2,11 @@ package tracing
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/metric"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -74,15 +73,17 @@ func Setup(ctx context.Context, cfg *config.Config, log *zap.Logger) (*zap.Logge
 		_ = le.Shutdown(ctx)
 		return log, noOp, err
 	}
-	res := resource.NewSchemaless(attribute.String("service.name", cfg.OTELService), attribute.String("service.version", cfg.Release), attribute.String("deployment.environment.name", cfg.Env))
+	// A random process identity separates replicas without exporting hostnames.
+	res := resource.NewSchemaless(
+		attribute.String("service.name", cfg.OTELService),
+		attribute.String("service.instance.id", rand.Text()),
+		attribute.String("service.version", cfg.Release),
+		attribute.String("deployment.environment.name", cfg.Env),
+	)
 	tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(te, sdktrace.WithMaxQueueSize(1024), sdktrace.WithMaxExportBatchSize(64)), sdktrace.WithResource(res))
 	lp := sdklog.NewLoggerProvider(sdklog.WithResource(res), sdklog.WithProcessor(sdklog.NewBatchProcessor(le)))
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithResource(res), sdkmetric.WithReader(sdkmetric.NewPeriodicReader(me)))
-	_, err = mp.Meter("intentkit").Int64ObservableGauge("go.goroutine.count", metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
-		o.Observe(int64(runtime.NumGoroutine()))
-		return nil
-	}))
-	if err != nil {
+	if err := observeRuntime(mp.Meter("intentkit")); err != nil {
 		log.Warn("runtime metric unavailable")
 	}
 	otel.SetTracerProvider(tp)

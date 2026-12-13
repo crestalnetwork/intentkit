@@ -58,6 +58,7 @@ func TestOTLP(t *testing.T) {
 	defer mu.Unlock()
 	for _, path := range []string{"/v1/logs", "/v1/traces", "/v1/metrics"} {
 		require.NotEmpty(t, data[path], path)
+		assert.Contains(t, string(data[path]), "service.instance.id")
 		assert.NotContains(t, string(data[path]), "private-data")
 	}
 	assert.Contains(t, string(data["/v1/logs"]), "test-log")
