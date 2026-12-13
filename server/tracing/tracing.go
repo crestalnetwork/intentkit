@@ -4,6 +4,7 @@ package tracing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -110,6 +111,13 @@ func hitRate(cached, input int64) float64 {
 	return float64(cached) / float64(input)
 }
 
+// Tool errors may carry a fixed diagnostic code. Never use error text, tool
+// inputs or upstream response bodies as codes.
+type codedToolError interface {
+	error
+	ToolErrorCode() string
+}
+
 // StartTool opens a tool observation; the returned func ends it.
 func StartTool(ctx context.Context, name, input string) (context.Context, func(output string, err error)) {
 	if !Enabled() {
@@ -118,7 +126,13 @@ func StartTool(ctx context.Context, name, input string) (context.Context, func(o
 	ctx, span := tracer().Start(ctx, "execute_tool "+name, trace.WithAttributes(spanAttrs(ctx)...))
 	span.SetAttributes(attribute.String("gen_ai.operation.name", "execute_tool"), attribute.String("gen_ai.tool.name", name))
 	// Tool arguments and results may contain credentials even when content capture is enabled.
-	return ctx, func(_ string, err error) { status(span, err); span.End() }
+	return ctx, func(_ string, err error) {
+		status(span, err)
+		if e, ok := errors.AsType[codedToolError](err); ok {
+			span.SetAttributes(attribute.String("intentkit.tool.error_code", scrub(e.ToolErrorCode())))
+		}
+		span.End()
+	}
 }
 
 const maxPayload = 64 << 10

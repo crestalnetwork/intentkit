@@ -11,6 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestHTTPErrorCodeOmitsResponse(t *testing.T) {
+	err := &HTTPError{Status: http.StatusUnprocessableEntity, Body: "private response"}
+	assert.Equal(t, "http_422", err.ToolErrorCode())
+}
+
 func TestMapSchemaUsesAdditionalProperties(t *testing.T) {
 	type in struct {
 		Stamps map[string]int `json:"stamps" description:"per coin"`

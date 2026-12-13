@@ -96,19 +96,22 @@ const (
 )
 
 // memoryInputError is a refusal worded for the model to read back.
-type memoryInputError string
+type memoryInputError struct {
+	code, message string
+}
 
-func (e memoryInputError) Error() string { return string(e) }
+func (e memoryInputError) Error() string         { return e.message }
+func (e memoryInputError) ToolErrorCode() string { return e.code }
 
 // Tool.
 
 type recordMemoryInput struct {
 	Scope string `json:"scope" enum:"team,user,channel,cron" description:"Whose memory this belongs to: 'team' for what holds for the whole team, or this conversation's own scope ('user', 'channel' or 'cron') for what is about this person, this chat or this scheduled task. Only the scopes listed in your Memory section are available."`
 	Topic string `json:"topic" description:"The topic to file the fact under, exactly as named in the Memory section's whitelist for that scope."`
-	Claim string `json:"claim" description:"The fact as one self-contained sentence. It must carry any reference a later run has to follow — a link, an id, an exact name — because the claim is what you read back and the evidence is not."`
+	Claim string `json:"claim" description:"One self-contained sentence of at most 300 characters. Include any indispensable link, ID or exact name here. Put supporting detail in evidence."`
 	// UserStated is a pointer so a missing value is refused, not read as false.
 	UserStated *bool  `json:"user_stated" description:"True when a person told you this; false when you worked it out yourself. What a person said outranks what you found, permanently, and never expires."`
-	Evidence   string `json:"evidence,omitempty" description:"Why you believe it: the person's own words, a source, a number. Kept for the record, not read back into your prompt."`
+	Evidence   string `json:"evidence,omitempty" description:"Supporting detail of at most 1500 characters, such as a quotation, source or number. Future prompts only show the claim."`
 }
 
 var recordMemory = tool.New(tool.Spec{
@@ -131,11 +134,11 @@ var recordMemory = tool.New(tool.Spec{
 func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, error) {
 	s := tool.ScopeFrom(ctx)
 	if in.UserStated == nil {
-		return tool.Result{}, errors.New("validation error: user_stated is required")
+		return tool.Result{}, memoryInputError{"missing_user_stated", "validation error: user_stated is required"}
 	}
 	if s.IsSubAgent() {
-		return tool.Result{}, memoryInputError("Memory is not available in sub-agent runs: the entry agent " +
-			"owns the conversation's memory.")
+		return tool.Result{}, memoryInputError{"sub_agent", "Memory is not available in sub-agent runs: the entry agent " +
+			"owns the conversation's memory."}
 	}
 	i := slices.IndexFunc(s.MemoryScopes, func(m tool.MemoryScope) bool { return m.Scope == in.Scope })
 	if i < 0 {
@@ -143,8 +146,8 @@ func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, er
 		for j, m := range s.MemoryScopes {
 			named[j] = "`" + m.Scope + "`"
 		}
-		return tool.Result{}, memoryInputError(fmt.Sprintf("No `%s` memory in this conversation — available here: %s.",
-			in.Scope, strings.Join(named, ", ")))
+		return tool.Result{}, memoryInputError{"inactive_scope", fmt.Sprintf("No `%s` memory in this conversation — available here: %s.",
+			in.Scope, strings.Join(named, ", "))}
 	}
 	ref := models.MemoryTopicRef{AgentID: s.Agent.ID, Scope: in.Scope, ScopeKey: s.MemoryScopes[i].Key, Topic: in.Topic}
 	entry := &models.MemoryEntry{Claim: in.Claim, Evidence: in.Evidence, UserStated: *in.UserStated,
@@ -160,7 +163,14 @@ func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, er
 	if *in.UserStated {
 		kind = "as stated by them"
 	}
-	return tool.Text(fmt.Sprintf("Recorded to %s memory under `%s` %s; it reads back next turn.", in.Scope, in.Topic, kind)), nil
+	msg := fmt.Sprintf("Recorded to %s memory under `%s` %s; it reads back next turn.", in.Scope, in.Topic, kind)
+	if entry.Claim != strings.TrimSpace(in.Claim) {
+		msg += fmt.Sprintf(" Only the first %d characters of `claim` were saved.", claimCharCap)
+	}
+	if entry.Evidence != strings.TrimSpace(in.Evidence) {
+		msg += fmt.Sprintf(" Only the first %d characters of `evidence` were saved.", evidenceCharCap)
+	}
+	return tool.Text(msg), nil
 }
 
 // checkEntry returns the claim as it will be stored, or a memoryInputError.
@@ -168,16 +178,16 @@ func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, er
 // topic is not recorded" is the design's load-bearing claim.
 func checkEntry(scope, topic, claim string) (string, error) {
 	if _, ok := lookupTopic(scope, topic); !ok {
-		return "", memoryInputError(fmt.Sprintf("`%s` is not a `%s` topic. Valid ones: %s. If the fact fits "+
-			"none of them, it is not worth recording — leave it.", topic, scope, topicNames(scope)))
+		return "", memoryInputError{"invalid_topic", fmt.Sprintf("`%s` is not a `%s` topic. Valid ones: %s. If the fact fits "+
+			"none of them, it is not worth recording — leave it.", topic, scope, topicNames(scope))}
 	}
 	claim = strings.TrimSpace(claim)
 	if claim == "" {
-		return "", memoryInputError("`claim` is empty — state the conclusion in one sentence.")
+		return "", memoryInputError{"empty_claim", "`claim` is empty — state the conclusion in one sentence."}
 	}
-	if utf8.RuneCountInString(claim) > claimCharCap+claimOverrunGrace {
-		return "", memoryInputError(fmt.Sprintf("`claim` is longer than %d characters — compress it "+
-			"to one sentence and move the detail into `evidence`.", claimCharCap))
+	if n := utf8.RuneCountInString(claim); n > claimCharCap+claimOverrunGrace {
+		return "", memoryInputError{"claim_too_long", fmt.Sprintf("`claim` has %d characters. Shorten it to one sentence "+
+			"of at most %d characters and move supporting detail into `evidence`.", n, claimCharCap)}
 	}
 	return clipRunes(claim, claimCharCap), nil
 }
@@ -763,9 +773,11 @@ func clipRunes(s string, n int) string {
 
 // Prompt section.
 
-const recordingGuideText = "Memory is how anything survives past this conversation. You extend it yourself " +
-	"with the record_memory tool — one entry per durable conclusion, a single sentence " +
-	"that will still make sense to someone who never saw this thread. Entries are " +
+var recordingGuideText = "Memory is how anything survives past this conversation. You extend it yourself " +
+	"with the record_memory tool. Keep one durable fact per entry. " +
+	fmt.Sprintf("Write `claim` as a self-contained sentence of at most %d characters. "+
+		"Put supporting detail in `evidence` (up to %d characters). ", claimCharCap, evidenceCharCap) +
+	"Entries are " +
 	"append-only: to correct something remembered wrongly, record the corrected " +
 	"statement — the newer one displaces the older, and nothing is ever deleted, so " +
 	"never promise that it is.\n" +

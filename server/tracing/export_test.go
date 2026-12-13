@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,10 @@ import (
 
 	"github.com/crestalnetwork/intentkit/server/config"
 )
+
+type sampleToolError struct{ error }
+
+func (sampleToolError) ToolErrorCode() string { return "claim_too_long" }
 
 func TestOTLP(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=local-test")
@@ -46,7 +51,7 @@ func TestOTLP(t *testing.T) {
 	Context(log, ctx).Info("test-log", zap.String("path", "private-data"), zap.Error(errors.New("private-data")))
 	log.Warn("authorization private-data")
 	_, done := StartTool(ctx, "read", "private-data")
-	done("private-data", errors.New("private-data"))
+	done("private-data", fmt.Errorf("private-data: %w", sampleToolError{errors.New("private-data")}))
 	run.End("private-data", nil)
 	require.NoError(t, stop(ctx))
 	mu.Lock()
@@ -56,6 +61,8 @@ func TestOTLP(t *testing.T) {
 		assert.NotContains(t, string(data[path]), "private-data")
 	}
 	assert.Contains(t, string(data["/v1/logs"]), "test-log")
+	assert.Contains(t, string(data["/v1/traces"]), "intentkit.tool.error_code")
+	assert.Contains(t, string(data["/v1/traces"]), "claim_too_long")
 	assert.True(t, bytes.Contains(data["/v1/logs"], id[:]))
 }
 func TestCaptureOptIn(t *testing.T) {

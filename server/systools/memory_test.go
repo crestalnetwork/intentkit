@@ -196,6 +196,31 @@ func TestRecordMemoryBuildsSummary(t *testing.T) {
 	assert.Equal(t, agentID, mems[0].AgentID)
 }
 
+func TestRecordMemoryAdvertisesStorageLimits(t *testing.T) {
+	info := recordMemory.Info()
+	guide := renderMemorySection(map[string]string{"team": ""})
+	for field, limit := range map[string]int{"claim": claimCharCap, "evidence": evidenceCharCap} {
+		desc, ok := info.Parameters[field].(map[string]any)
+		require.True(t, ok, field)
+		want := fmt.Sprintf("%d characters", limit)
+		assert.Contains(t, desc["description"], want, field)
+		assert.Contains(t, guide, want, field)
+	}
+}
+
+func TestMemoryRefusalCodes(t *testing.T) {
+	for _, tc := range []struct{ topic, claim, want string }{
+		{"private-topic", "fact", "invalid_topic"},
+		{"hard_rules", " ", "empty_claim"},
+		{"hard_rules", strings.Repeat("私", claimCharCap+claimOverrunGrace+1), "claim_too_long"},
+	} {
+		_, err := checkEntry("team", tc.topic, tc.claim)
+		typed, ok := errors.AsType[memoryInputError](err)
+		require.True(t, ok)
+		assert.Equal(t, tc.want, typed.ToolErrorCode())
+	}
+}
+
 func TestRecordMemoryRefusals(t *testing.T) {
 	fm := &synthModel{reply: replyWith(`{"constraints": [], "summary": "x", "open_questions": []}`)}
 	env := memoryEnv(t, fm)
@@ -223,7 +248,7 @@ func TestRecordMemoryRefusals(t *testing.T) {
 		{"empty claim", map[string]any{"scope": "team", "topic": "hard_rules", "claim": "   ", "user_stated": true},
 			"tool error: `claim` is empty — state the conclusion in one sentence."},
 		{"claim too long", map[string]any{"scope": "team", "topic": "hard_rules", "claim": strings.Repeat("长", 401), "user_stated": true},
-			"tool error: `claim` is longer than 300 characters — compress it to one sentence and move the detail into `evidence`."},
+			"tool error: `claim` has 401 characters. Shorten it to one sentence of at most 300 characters and move supporting detail into `evidence`."},
 	}
 	for _, c := range cases {
 		text, isErr := record(t, ctx, c.args)
@@ -251,12 +276,21 @@ func TestRecordMemoryRefusals(t *testing.T) {
 	text, isErr = record(t, ctx, map[string]any{"scope": "team", "topic": "hard_rules",
 		"claim": strings.Repeat("长", 350), "user_stated": true, "evidence": strings.Repeat("证", 2000)})
 	require.False(t, isErr, text)
+	assert.Contains(t, text, "Only the first 300 characters of `claim`")
+	assert.Contains(t, text, "Only the first 1500 characters of `evidence`")
 	var entry models.MemoryEntry
 	require.NoError(t, env.DB.Take(&entry, "agent_id = ?", agentID).Error)
 	assert.Equal(t, 300, utf8.RuneCountInString(entry.Claim))
 	assert.Equal(t, 1500, utf8.RuneCountInString(entry.Evidence))
 	_, user := fm.prompt(0)
 	assert.Contains(t, user, `"evidence": "`+strings.Repeat("证", 400)+`"}`, "evidence is shortened for the synthesis")
+
+	// Count stored characters, ignoring surrounding whitespace and the shorter synthesis view.
+	text, isErr = record(t, ctx, map[string]any{"scope": "team", "topic": "hard_rules",
+		"claim": " " + strings.Repeat("🌍", claimCharCap) + " ", "user_stated": true,
+		"evidence": strings.Repeat("证", evidenceCharCap) + "\n"})
+	require.False(t, isErr, text)
+	assert.NotContains(t, text, "Only the first")
 }
 
 func TestFailedSynthesisFallsBackToRawEntries(t *testing.T) {

@@ -28,6 +28,9 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("upstream returned HTTP %d: %s", e.Status, e.Body)
 }
 
+// ToolErrorCode identifies the upstream status without exporting response bodies.
+func (e *HTTPError) ToolErrorCode() string { return fmt.Sprintf("http_%d", e.Status) }
+
 // Request describes an outbound API call.
 type Request struct {
 	Method  string
