@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"charm.land/fantasy"
@@ -18,6 +19,28 @@ func ResponseText(content fantasy.ResponseContent) string {
 		}
 	}
 	return b.String()
+}
+
+// CheckCompletion rejects partial generations before they can replace saved
+// context. Some compatible endpoints omit the finish reason on success.
+func CheckCompletion(resp *fantasy.Response) error {
+	if resp == nil {
+		return errors.New("missing model response")
+	}
+	switch resp.FinishReason {
+	case fantasy.FinishReasonStop, fantasy.FinishReasonUnknown, "":
+		return nil
+	default:
+		return errors.New("incomplete model response")
+	}
+}
+
+// CompletedText joins the text of a successful internal model call.
+func CompletedText(resp *fantasy.Response) (string, error) {
+	if err := CheckCompletion(resp); err != nil {
+		return "", err
+	}
+	return ResponseText(resp.Content), nil
 }
 
 // Usage is a model call's token usage with input counted in full.
@@ -49,7 +72,8 @@ func (m *ModelInfo) NormalizeUsage(u fantasy.Usage) Usage {
 
 // Complete runs one non-streaming completion with reasoning off (internal
 // work such as titles, summaries and cleanup) and returns its text and
-// normalized usage. system may be empty.
+// normalized usage. Preserve reported usage even if the provider stopped
+// partway through the output. system may be empty.
 func (r *Registry) Complete(ctx context.Context, info *ModelInfo, system, user string) (string, Usage, error) {
 	lm, err := r.LanguageModel(ctx, info)
 	if err != nil {
@@ -69,5 +93,10 @@ func (r *Registry) Complete(ctx context.Context, info *ModelInfo, system, user s
 	if err != nil {
 		return "", Usage{}, err
 	}
-	return ResponseText(resp.Content), info.NormalizeUsage(resp.Usage), nil
+	var usage Usage
+	if resp != nil {
+		usage = info.NormalizeUsage(resp.Usage)
+	}
+	text, err := CompletedText(resp)
+	return text, usage, err
 }

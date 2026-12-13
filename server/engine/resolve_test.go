@@ -40,8 +40,29 @@ func registerDynamicToolset() {
 	})
 }
 
+func TestDynamicToolsetsStableOrder(t *testing.T) {
+	makeTool := func(name string) *tool.Tool { return &tool.Tool{Spec: tool.Spec{Name: name}} }
+	z, a, duplicate := makeTool("z"), makeTool("a"), makeTool("a")
+	hidden := makeTool("hidden")
+	hidden.TeamOnly = true
+	tools := []*tool.Tool{z, a, hidden}
+	set := func(list []*tool.Tool) *tool.Toolset {
+		return &tool.Toolset{Resolve: func(context.Context, *tool.Scope) ([]*tool.Tool, error) { return list, nil }}
+	}
+	st := runState{e: &Engine{}, scope: &tool.Scope{Agent: &models.Agent{}}}
+	st.req.ExtraToolsets = []*tool.Toolset{set(tools), set([]*tool.Tool{duplicate})}
+	bound := st.bindTools(t.Context())
+	require.Len(t, bound, 2)
+	assert.Same(t, a, bound[0], "keep the first selected resolver's definition")
+	assert.Same(t, z, bound[1])
+	assert.Same(t, z, tools[0], "do not mutate a shared resolver result")
+	st.req.ExtraToolsets[0] = set([]*tool.Tool{a, hidden, z})
+	assert.Equal(t, bound, st.bindTools(t.Context()))
+}
+
 func TestDynamicToolsetsResolvePerRun(t *testing.T) {
 	registerDynamicToolset()
+	before := dynResolves.Load()
 	old := resolveTimeout
 	resolveTimeout = 200 * time.Millisecond
 	t.Cleanup(func() { resolveTimeout = old })
@@ -84,7 +105,7 @@ func TestDynamicToolsetsResolvePerRun(t *testing.T) {
 	}
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.True(t, slowCalled.Load())
-	assert.EqualValues(t, 1, dynResolves.Load())
+	assert.EqualValues(t, 1, dynResolves.Load()-before)
 
 	var names []string
 	for _, tl := range fm.call(0).Tools {

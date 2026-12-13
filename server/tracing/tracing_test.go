@@ -87,6 +87,7 @@ func TestRunGenerationAndTool(t *testing.T) {
 	gen, tool, root := attrs(spans[0]), attrs(spans[1]), attrs(spans[2])
 
 	assert.Equal(t, "chat", gen["gen_ai.operation.name"].AsString())
+	assert.Equal(t, "agent", gen["intentkit.llm.purpose"].AsString())
 	assert.EqualValues(t, 100, gen["gen_ai.usage.input_tokens"].AsInt64())
 	assert.EqualValues(t, 40, gen["gen_ai.usage.cache_read.input_tokens"].AsInt64())
 	assert.EqualValues(t, 7, gen["gen_ai.usage.output_tokens"].AsInt64())
@@ -106,6 +107,51 @@ func TestRunGenerationAndTool(t *testing.T) {
 	assert.Equal(t, spans[2].SpanContext().TraceID(), spans[0].SpanContext().TraceID(), "one trace per run")
 	assert.EqualValues(t, 100, run.info.input.Load())
 	assert.EqualValues(t, 40, run.info.cached.Load())
+}
+
+func TestGenerationPurpose(t *testing.T) {
+	ended := record(t)
+	lm := WrapModel(&fakellm.Model{Text: "private result"}, &llm.ModelInfo{ID: "fake"})
+	for _, purpose := range []GenerationPurpose{PurposeCompaction, PurposeMemory, PurposeWebpage, PurposeTitle, PurposeAvatar, ""} {
+		ctx := t.Context()
+		if purpose != "" {
+			ctx = WithPurpose(ctx, purpose)
+		} else {
+			purpose = "other"
+		}
+		_, err := lm.Generate(ctx, fantasy.Call{Prompt: fantasy.Prompt{fantasy.NewUserMessage("private input")}})
+		require.NoError(t, err)
+		spans := ended()
+		gen := attrs(spans[len(spans)-1])
+		assert.Equal(t, string(purpose), gen["intentkit.llm.purpose"].AsString())
+		assert.NotContains(t, gen, attribute.Key("intentkit.prompt"))
+		assert.NotContains(t, gen, attribute.Key("intentkit.response"))
+	}
+}
+
+type partialModel struct{ fantasy.LanguageModel }
+
+func (partialModel) Generate(context.Context, fantasy.Call) (*fantasy.Response, error) {
+	return &fantasy.Response{
+		Content:      fantasy.ResponseContent{fantasy.TextContent{Text: "partial"}},
+		Usage:        fantasy.Usage{InputTokens: 123, OutputTokens: 45},
+		FinishReason: fantasy.FinishReasonLength,
+	}, nil
+}
+
+func TestTruncatedGenerationRecordsUsage(t *testing.T) {
+	ended := record(t)
+	lm := WrapModel(partialModel{}, &llm.ModelInfo{ID: "fake"})
+	resp, err := lm.Generate(WithPurpose(t.Context(), PurposeCompaction), fantasy.Call{})
+	require.NoError(t, err, "instrumentation must preserve the provider response")
+	require.Error(t, llm.CheckCompletion(resp))
+	spans := ended()
+	require.Len(t, spans, 1)
+	assert.Equal(t, codes.Error, spans[0].Status().Code)
+	gen := attrs(spans[0])
+	assert.EqualValues(t, 123, gen["gen_ai.usage.input_tokens"].AsInt64())
+	assert.EqualValues(t, 45, gen["gen_ai.usage.output_tokens"].AsInt64())
+	assert.NotContains(t, gen, attribute.Key("intentkit.response"))
 }
 
 func TestMemoryStats(t *testing.T) {
@@ -137,6 +183,7 @@ func TestWebpageStats(t *testing.T) {
 	stats := WebpageStats{
 		Direct: 10 * time.Millisecond, DirectStatus: 403, Wait: time.Second,
 		Render: 5 * time.Second, Attempts: 2, RateLimits: 1,
+		Clean: 120 * time.Millisecond, Cleanup: "generated", SourceBytes: 110000, CleanupInputBytes: 100000,
 	}
 	stats.Record(ctx)
 	finish("private-output", nil)
@@ -148,6 +195,10 @@ func TestWebpageStats(t *testing.T) {
 	assert.EqualValues(t, 5000, data["intentkit.webpage.render_ms"].AsInt64())
 	assert.EqualValues(t, 2, data["intentkit.webpage.attempts"].AsInt64())
 	assert.EqualValues(t, 1, data["intentkit.webpage.rate_limits"].AsInt64())
+	assert.Equal(t, "generated", data["intentkit.webpage.cleanup"].AsString())
+	assert.EqualValues(t, 120, data["intentkit.webpage.cleanup_ms"].AsInt64())
+	assert.EqualValues(t, 110000, data["intentkit.webpage.source_bytes"].AsInt64())
+	assert.EqualValues(t, 100000, data["intentkit.webpage.cleanup_input_bytes"].AsInt64())
 	for _, value := range data {
 		assert.NotContains(t, value.AsString(), "private-")
 	}

@@ -396,7 +396,7 @@ func (s *synthesizer) synthesize(ctx context.Context, prompt string) (models.Mem
 	// A rebuild is a rewrite, not a puzzle: reasoning off ("none" clamps to
 	// the weakest level the model supports).
 	settings := s.info.CallSettings(llm.EffortNone, "")
-	resp, err := s.lm.Generate(callCtx, fantasy.Call{
+	resp, err := s.lm.Generate(tracing.WithPurpose(callCtx, tracing.PurposeMemory), fantasy.Call{
 		Prompt:          fantasy.Prompt{fantasy.NewSystemMessage(memorySynthesisInstructions), fantasy.NewUserMessage(prompt)},
 		ProviderOptions: settings.ProviderOptions,
 		MaxOutputTokens: settings.MaxOutputTokens,
@@ -404,10 +404,14 @@ func (s *synthesizer) synthesize(ctx context.Context, prompt string) (models.Mem
 	if err != nil {
 		return models.MemorySynthesis{}, err
 	}
-	if s.charge != nil {
+	if s.charge != nil && resp != nil {
 		s.charge(ctx, s.info, s.info.NormalizeUsage(resp.Usage))
 	}
-	return parseSynthesis(llm.ResponseText(resp.Content))
+	text, err := llm.CompletedText(resp)
+	if err != nil {
+		return models.MemorySynthesis{}, err
+	}
+	return parseSynthesis(text)
 }
 
 var localRebuilds = rlock.NewLocker(nil, nil)

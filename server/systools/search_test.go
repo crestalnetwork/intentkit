@@ -123,7 +123,7 @@ func TestReadWebpageRecovery(t *testing.T) {
 			}
 			return pageResponse(200, `{"success":true,"result":"page    content"}`), nil
 		})
-		text, failed, err := tooltest.Call(tooltest.Context(env), readWebpage, map[string]any{"url": "https://example.com"})
+		text, failed, err := tooltest.Call(tooltest.Context(env), newWebpageReader(), map[string]any{"url": "https://example.com"})
 		require.NoError(t, err)
 		assert.False(t, failed)
 		assert.Equal(t, "page content", text)
@@ -144,7 +144,7 @@ func TestReadWebpageDeadline(t *testing.T) {
 			return nil, r.Context().Err()
 		})}
 		start := time.Now()
-		text, failed, err := tooltest.Call(tooltest.Context(env), readWebpage, map[string]any{"url": "https://example.com/private"})
+		text, failed, err := tooltest.Call(tooltest.Context(env), newWebpageReader(), map[string]any{"url": "https://example.com/private"})
 		require.NoError(t, err)
 		assert.True(t, failed)
 		assert.Contains(t, text, "timed out")
@@ -163,14 +163,14 @@ func TestReadWebpageNeverForwardsBlockedOrCancelledRequests(t *testing.T) {
 		return nil, netguard.ErrBlocked
 	})}
 	for _, raw := range []string{"https://example.com/private", "file:///private", "https://private@example.com", "invalid private"} {
-		text, failed, err := tooltest.Call(tooltest.Context(env), readWebpage, map[string]any{"url": raw})
+		text, failed, err := tooltest.Call(tooltest.Context(env), newWebpageReader(), map[string]any{"url": raw})
 		require.NoError(t, err)
 		assert.True(t, failed)
 		assert.NotContains(t, text, "private")
 	}
 	ctx, cancel := context.WithCancel(tooltest.Context(env))
 	cancel()
-	_, _, err := tooltest.Call(ctx, readWebpage, map[string]any{"url": "https://example.com"})
+	_, _, err := tooltest.Call(ctx, newWebpageReader(), map[string]any{"url": "https://example.com"})
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -182,6 +182,6 @@ func TestReadWebpageCancelledDuringRendering(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(tooltest.Context(env))
 	defer cancel()
-	_, _, err := tooltest.Call(ctx, readWebpage, map[string]any{"url": "https://example.com"})
+	_, _, err := tooltest.Call(ctx, newWebpageReader(), map[string]any{"url": "https://example.com"})
 	require.ErrorIs(t, err, context.Canceled)
 }

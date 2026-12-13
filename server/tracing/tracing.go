@@ -164,8 +164,10 @@ func (m *MemoryStats) Record(ctx context.Context) {
 
 // WebpageStats records timings and counters without URLs or page data.
 type WebpageStats struct {
-	Direct, Wait, Render               time.Duration
+	Direct, Wait, Render, Clean        time.Duration
 	DirectStatus, Attempts, RateLimits int
+	SourceBytes, CleanupInputBytes     int
+	Cleanup                            string
 }
 
 // Record annotates the current tool span before it ends.
@@ -180,6 +182,10 @@ func (w *WebpageStats) Record(ctx context.Context) {
 		attribute.Int64("intentkit.webpage.render_ms", w.Render.Milliseconds()),
 		attribute.Int("intentkit.webpage.attempts", w.Attempts),
 		attribute.Int("intentkit.webpage.rate_limits", w.RateLimits),
+		attribute.String("intentkit.webpage.cleanup", w.Cleanup),
+		attribute.Int64("intentkit.webpage.cleanup_ms", w.Clean.Milliseconds()),
+		attribute.Int("intentkit.webpage.source_bytes", w.SourceBytes),
+		attribute.Int("intentkit.webpage.cleanup_input_bytes", w.CleanupInputBytes),
 	)
 }
 

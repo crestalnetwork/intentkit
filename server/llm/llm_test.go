@@ -147,6 +147,49 @@ func TestCostUSD(t *testing.T) {
 	assert.Equal(t, "2", m.CostUSD(1_000_000, 0, 400_000).String())
 }
 
+func TestCompletedText(t *testing.T) {
+	text, err := CompletedText(nil)
+	require.Error(t, err)
+	assert.Empty(t, text)
+	content := fantasy.ResponseContent{fantasy.TextContent{Text: "a"}, fantasy.TextContent{Text: "b"}}
+	for _, reason := range []fantasy.FinishReason{fantasy.FinishReasonStop, fantasy.FinishReasonUnknown, ""} {
+		text, err = CompletedText(&fantasy.Response{Content: content, FinishReason: reason})
+		require.NoError(t, err)
+		assert.Equal(t, "ab", text)
+	}
+	for _, reason := range []fantasy.FinishReason{fantasy.FinishReasonLength, fantasy.FinishReasonContentFilter, fantasy.FinishReasonError, fantasy.FinishReasonToolCalls, fantasy.FinishReasonOther} {
+		text, err = CompletedText(&fantasy.Response{Content: content, FinishReason: reason})
+		require.Error(t, err, reason)
+		assert.Empty(t, text)
+	}
+}
+
+func TestConversationSettings(t *testing.T) {
+	openAI := &ModelInfo{Provider: ProviderOpenAI}
+	key := func(team, agent, chat string) string {
+		s := openAI.ConversationSettings(EffortNone, team, agent, chat)
+		opts := s.ProviderOptions[openai.Name].(*openai.ResponsesProviderOptions)
+		require.NotNil(t, opts.PromptCacheKey)
+		return *opts.PromptCacheKey
+	}
+	id := key("team", "a-b", "c")
+	assert.Regexp(t, "^[0-9a-f]{64}$", id)
+	assert.Equal(t, id, key("team", "a-b", "c"))
+	assert.NotEqual(t, id, key("another", "a-b", "c"))
+	assert.NotEqual(t, id, key("team", "a", "b-c"))
+	assert.NotEqual(t, id, key("team-a", "b", "c"))
+	for _, p := range []Provider{ProviderOpenCodeGo, ProviderOpenCodeGoResponses, ProviderOpenCodeGoAnthropic} {
+		m := &ModelInfo{Provider: p, BYOK: BYOKOpenCodeGo}
+		s := m.ConversationSettings(EffortNone, "team", "a-b", "c")
+		assert.Equal(t, id, s.Headers[openCodeSessionHeader])
+		if p == ProviderOpenCodeGoResponses {
+			assert.Equal(t, id, *s.ProviderOptions[openai.Name].(*openai.ResponsesProviderOptions).PromptCacheKey)
+		}
+	}
+	other := &ModelInfo{Provider: ProviderOpenRouter}
+	assert.Equal(t, other.CallSettings("", ""), other.ConversationSettings("", "team", "a-b", "c"))
+}
+
 func TestCallSettings(t *testing.T) {
 	or := &ModelInfo{Provider: ProviderOpenRouter, OriginProvider: "alibaba", ReasoningLevels: []Effort{EffortNone, EffortHigh}}
 	s := or.CallSettings(EffortNone, "")

@@ -16,6 +16,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/engine"
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/textutil"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 type chatCreateRequest struct {
@@ -250,6 +251,7 @@ func (s *Server) generateTitle(ctx context.Context, content string) string {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// Framed as data: given bare, small models answer the question instead.
+	ctx = tracing.WithPurpose(ctx, tracing.PurposeTitle)
 	text, _, err := s.env.LLM.Complete(ctx, info, titlePrompt,
 		"Write a title for this chat:\n\n<chat>\n"+content+"\n</chat>")
 	if err != nil {

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/crestalnetwork/intentkit/server/llm"
 	"github.com/crestalnetwork/intentkit/server/models"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // History compaction keeps a thread's model context within a budget that
@@ -63,7 +65,6 @@ const (
 	historySummaryIntro  = "Here is a summary of the earlier conversation:"
 	progressSummaryIntro = "Here is a summary of your earlier work on the current request " +
 		"(the older tool steps it replaces were removed to save context):"
-	truncatedMarker = "\n... [truncated for summarization]"
 )
 
 // estimateText approximates the tokens of s: ~4 bytes per token for ASCII,
@@ -119,14 +120,6 @@ func toolResultText(o fantasy.ToolResultOutputContent) string {
 	return ""
 }
 
-func storedMessages(v []models.StoredMessage) []fantasy.Message {
-	out := make([]fantasy.Message, len(v))
-	for i := range v {
-		out[i] = v[i].Message
-	}
-	return out
-}
-
 // isUserTurn reports whether m is a message written by the user (not a
 // summary or a tool result).
 func isUserTurn(m models.StoredMessage) bool {
@@ -166,50 +159,35 @@ func planCompaction(v []models.StoredMessage, cold int) (compactPlan, bool) {
 	}
 	cur := starts[len(starts)-1]
 	before, current := v[:cur], v[cur:]
-	changed := false
-
-	// History before the current round.
+	// Keep each span contiguous. A failed history summary must be able to
+	// restore every original message, including tool results and earlier
+	// summaries, even when progress compaction succeeds independently.
+	plan.middle = before
 	complete := starts[:len(starts)-1]
-	preamble := before
 	if len(complete) > 0 {
-		preamble = before[:complete[0]]
-	}
-	switch {
-	case len(complete) == 0:
-		if hasNonSummary(preamble) {
-			plan.middle = preamble
-			changed = true
-		} else {
-			plan.tail = preamble
-		}
-	case len(complete) == 1:
-		if hasNonSummary(preamble) {
-			plan.middle = preamble
-			changed = true
-		} else {
-			plan.head = preamble
-		}
-		plan.tail = before[complete[0]:]
-	default:
-		firstEnd := complete[1]
 		last := complete[len(complete)-1]
-		head := stripRound(before[complete[0]:firstEnd])
 		previous := before[last:]
-		middle := append(append([]models.StoredMessage{}, preamble...), before[firstEnd:last]...)
-		if estimateMessages(storedMessages(head))+estimateMessages(storedMessages(previous)) > cold {
-			plan.middle = before
-			changed = true
-		} else if hasNonSummary(middle) || len(head) < firstEnd-complete[0] {
-			plan.head, plan.middle, plan.tail = head, middle, previous
-			changed = true
-		} else {
-			plan.head, plan.tail = before[:last], previous
+		if size := estimateStored(previous); size <= cold {
+			plan.tail = previous
+			plan.middle = before[:last]
+			// Keep the opening exchange if it fits alongside the latest
+			// one. Never strip tool pairs from it to make it fit.
+			if len(complete) > 1 && complete[0] == 0 {
+				first := before[:complete[1]]
+				if estimateStored(first)+size <= cold {
+					plan.head = first
+					plan.middle = before[len(first):last]
+				}
+			}
 		}
+	}
+	if !worthSummarizing(plan.middle, false) {
+		plan.head, plan.middle, plan.tail = before, nil, nil
 	}
 
 	// In-round compaction: a long tool loop inside the current round.
 	plan.recent = current
-	if estimateMessages(storedMessages(current)) > cold {
+	if estimateStored(current) > cold {
 		lead := 0
 		for lead < len(current) && isUserTurn(current[lead]) {
 			lead++
@@ -218,22 +196,22 @@ func planCompaction(v []models.StoredMessage, cold int) (compactPlan, bool) {
 		if len(steps) > 1 {
 			budget := cold / 2
 			keepFrom := steps[len(steps)-1]
+			kept := estimateStored(current[keepFrom:])
 			for i := len(steps) - 2; i >= 0; i-- {
-				size := estimateMessages(storedMessages(current[steps[i]:]))
-				if size > budget {
+				kept += estimateStored(current[steps[i]:keepFrom])
+				if kept > budget {
 					break
 				}
 				keepFrom = steps[i]
 			}
-			if keepFrom > lead {
+			if worthSummarizing(current[lead:keepFrom], true) {
 				plan.request = current[:lead]
 				plan.progress = current[lead:keepFrom]
 				plan.recent = current[keepFrom:]
-				changed = true
 			}
 		}
 	}
-	return plan, changed
+	return plan, len(plan.middle) > 0 || len(plan.progress) > 0
 }
 
 // stepStarts returns indexes of assistant messages from 'from' on: a step
@@ -257,93 +235,75 @@ func hasNonSummary(v []models.StoredMessage) bool {
 	return false
 }
 
-// stripRound reduces a round to its user message(s) and the first text
-// reply, dropping tool calls and reasoning.
-func stripRound(round []models.StoredMessage) []models.StoredMessage {
-	var out []models.StoredMessage
-	i := 0
-	for i < len(round) && isUserTurn(round[i]) {
-		out = append(out, round[i])
-		i++
+// estimateStored estimates a span without allocating a second message slice.
+func estimateStored(msgs []models.StoredMessage) int {
+	total := 0
+	for _, m := range msgs {
+		total += estimateMessages([]fantasy.Message{m.Message})
 	}
-	var reply, lastText string
-	for _, m := range round[i:] {
-		if m.Message.Role != fantasy.MessageRoleAssistant {
-			continue
-		}
-		text, hasCalls := assistantText(m.Message)
-		if text == "" {
-			continue
-		}
-		lastText = text
-		if !hasCalls && reply == "" {
-			reply = text
-		}
-	}
-	if reply == "" {
-		reply = lastText
-	}
-	if reply != "" {
-		out = append(out, models.StoredMessage{Message: fantasy.Message{
-			Role:    fantasy.MessageRoleAssistant,
-			Content: []fantasy.MessagePart{fantasy.TextPart{Text: reply}},
-		}})
-	}
-	return out
+	return total
 }
 
-func assistantText(m fantasy.Message) (text string, hasCalls bool) {
-	var b strings.Builder
-	for _, p := range m.Content {
+// Skip spans consisting entirely of summaries or too small to offset
+// even the fixed introduction to a new summary.
+func worthSummarizing(msgs []models.StoredMessage, progress bool) bool {
+	return hasNonSummary(msgs) && estimateStored(msgs) > estimateStored([]models.StoredMessage{summaryMessage("", progress)})
+}
+
+// A longer replacement wastes context and can repeatedly trigger compaction.
+func compactSpan(source []models.StoredMessage, text string, err error, progress bool) ([]models.StoredMessage, bool) {
+	if err == nil && text != "" {
+		replacement := []models.StoredMessage{summaryMessage(text, progress)}
+		if estimateStored(replacement) < estimateStored(source) {
+			return replacement, true
+		}
+	}
+	return source, false
+}
+
+// summaryBody renders the visible parts of one message. Keep the role
+// separate so even a single very large tool result can be split into
+// individually tagged chunks without losing its ending.
+func summaryBody(sm models.StoredMessage) (role, text string) {
+	role = string(sm.Message.Role)
+	if sm.IsSummary {
+		role = "summary"
+	}
+	var body strings.Builder
+	for _, p := range sm.Message.Content {
 		switch v := p.(type) {
 		case fantasy.TextPart:
-			b.WriteString(v.Text)
+			body.WriteString(v.Text)
 		case fantasy.ToolCallPart:
-			hasCalls = true
+			fmt.Fprintf(&body, "\n[tool call %s: %s]", v.ToolName, v.Input)
+		case fantasy.ToolResultPart:
+			body.WriteString(toolResultText(v.Output))
+		case fantasy.FilePart:
+			fmt.Fprintf(&body, "[file %s]", v.MediaType)
 		}
 	}
-	return strings.TrimSpace(b.String()), hasCalls
+	return role, body.String()
 }
 
-// renderForSummary renders messages as tagged text for the summarizer.
-func renderForSummary(msgs []models.StoredMessage, capChars int) string {
-	var b strings.Builder
-	for _, sm := range msgs {
-		m := sm.Message
-		var body strings.Builder
-		for _, p := range m.Content {
-			switch v := p.(type) {
-			case fantasy.TextPart:
-				body.WriteString(v.Text)
-			case fantasy.ToolCallPart:
-				fmt.Fprintf(&body, "\n[tool call %s: %s]", v.ToolName, v.Input)
-			case fantasy.ToolResultPart:
-				body.WriteString(toolResultText(v.Output))
-			case fantasy.FilePart:
-				fmt.Fprintf(&body, "[file %s]", v.MediaType)
-			}
-		}
-		text := body.String()
-		if capChars > 0 && len(text) > capChars {
-			text = truncateUTF8(text, capChars) + truncatedMarker
-		}
-		role := string(m.Role)
-		if sm.IsSummary {
-			role = "summary"
-		}
-		fmt.Fprintf(&b, "<%s>\n%s\n</%s>\n", role, text, role)
-	}
-	return b.String()
+func writeEntry(b *strings.Builder, role, text string) {
+	fmt.Fprintf(b, "<%s>\n%s\n</%s>\n", role, text, role)
 }
 
-func truncateUTF8(s string, n int) string {
-	if len(s) <= n {
-		return s
+// summaryPiece uses the same approximation as estimateText, rounding up.
+// Splits always land on a UTF-8 boundary.
+func summaryPiece(s string, budget int) (text, rest string, tokens int) {
+	units := 0
+	for i, r := range s {
+		n := 1
+		if r >= utf8.RuneSelf {
+			n = 4
+		}
+		if units+n > 4*budget {
+			return s[:i], s[i:], (units + 3) / 4
+		}
+		units += n
 	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
+	return s, "", (units + 3) / 4
 }
 
 func summaryMessage(text string, progress bool) models.StoredMessage {
@@ -412,68 +372,83 @@ func (c *compactor) compact(ctx context.Context, v []models.StoredMessage, cold 
 	}
 	wg.Wait()
 
-	var out []models.StoredMessage
-	ok := false
-	if len(plan.middle) > 0 && histErr == nil && history != "" {
-		out = append(out, plan.head...)
-		out = append(out, summaryMessage(history, false))
-		out = append(out, plan.tail...)
-		ok = true
-	} else {
-		out = append(out, plan.head...)
-		out = append(out, plan.middle...)
-		out = append(out, plan.tail...)
+	middle, historyChanged := compactSpan(plan.middle, history, histErr, false)
+	progress, progressChanged := compactSpan(plan.progress, prog, progEr, true)
+	if !historyChanged && !progressChanged {
+		return nil, usage, false
 	}
-	if len(plan.progress) > 0 && progEr == nil && prog != "" {
-		out = append(out, plan.request...)
-		out = append(out, summaryMessage(prog, true))
-		out = append(out, plan.recent...)
-		ok = true
-	} else {
-		out = append(out, plan.request...)
-		out = append(out, plan.progress...)
-		out = append(out, plan.recent...)
-	}
-	return out, usage, ok
+	out := slices.Concat(plan.head, middle, plan.tail, plan.request, progress, plan.recent)
+	return out, usage, true
 }
 
 // summarize folds msgs chunk by chunk into one summary. With request, the
 // messages are work steps on that request.
 func (c *compactor) summarize(ctx context.Context, msgs, request []models.StoredMessage) (string, Usage, error) {
-	budget := max(2048, c.model.ContextLength/2) // tokens per call
-	capChars := budget                           // ~2 chars per token per message
-	requestText := ""
-	if request != nil {
-		requestText = renderForSummary(request, budget)
+	var req strings.Builder
+	for _, m := range request {
+		role, body := summaryBody(m)
+		writeEntry(&req, role, body)
 	}
-	var usage Usage
-	summary := ""
-	var chunk []models.StoredMessage
-	chunkTokens := 0
+	// Reserve space for the instructions, the current request, the
+	// preceding summary and a response. Never silently truncate a source
+	// message or a previous fold to make the next call fit.
+	instructions := summaryPrompt
+	if req.Len() > 0 {
+		instructions = progressSummaryPrompt
+	}
+	window := c.model.ContextLength
+	maxInput := window*3/4 - estimateText(instructions) - estimateText(req.String()) - 32
+	budget := min(window/2, maxInput-window/10)
+	var (
+		usage   Usage
+		summary string
+		chunk   strings.Builder
+		used    int
+	)
 	flush := func() error {
-		if len(chunk) == 0 {
+		if used == 0 {
 			return nil
 		}
+		rendered := chunk.String()
 		if summary != "" {
-			chunk = append([]models.StoredMessage{summaryMessage(summary, request != nil)}, chunk...)
+			var prev strings.Builder
+			role, body := summaryBody(summaryMessage(summary, req.Len() > 0))
+			writeEntry(&prev, role, body)
+			if used+estimateText(prev.String()) > maxInput {
+				return fmt.Errorf("previous summary exceeds the remaining context")
+			}
+			rendered = prev.String() + rendered
 		}
-		text, u, err := c.call(ctx, renderForSummary(chunk, capChars), requestText)
+		text, u, err := c.call(ctx, rendered, req.String())
+		usage.Add(u)
 		if err != nil {
 			return err
 		}
-		usage.Add(u)
-		summary, chunk, chunkTokens = text, nil, 0
+		summary = text
+		chunk.Reset()
+		used = 0
 		return nil
 	}
 	for _, m := range msgs {
-		t := min(estimateMessages([]fantasy.Message{m.Message}), budget/2)
-		if len(chunk) > 0 && chunkTokens+t > budget {
-			if err := flush(); err != nil {
-				return "", usage, err
-			}
+		role, body := summaryBody(m)
+		overhead := 2*len(role) + 8
+		if budget <= overhead {
+			return "", usage, fmt.Errorf("insufficient context for summary")
 		}
-		chunk = append(chunk, m)
-		chunkTokens += t
+		for {
+			piece, rest, n := summaryPiece(body, budget-overhead)
+			if used+overhead+n > budget {
+				if err := flush(); err != nil {
+					return "", usage, err
+				}
+			}
+			writeEntry(&chunk, role, piece)
+			used += overhead + n
+			if rest == "" {
+				break
+			}
+			body = rest
+		}
 	}
 	if err := flush(); err != nil {
 		return "", usage, err
@@ -486,12 +461,13 @@ func (c *compactor) call(ctx context.Context, rendered, request string) (string,
 	if request != "" {
 		prompt = fmt.Sprintf(progressSummaryPrompt, request, rendered)
 	}
+	ctx = tracing.WithPurpose(ctx, tracing.PurposeCompaction)
 	text, usage, err := c.reg.Complete(ctx, c.model, "", prompt)
 	if err != nil {
-		return "", Usage{}, err
+		return "", usage, err
 	}
 	if text = strings.TrimSpace(text); text == "" {
-		return "", usage, fmt.Errorf("summarizer returned no text")
+		return "", Usage{}, fmt.Errorf("summarizer returned no text")
 	}
 	return text, usage, nil
 }

@@ -68,6 +68,43 @@ func TestThreadStepIsAtomic(t *testing.T) {
 	assert.Empty(t, messages)
 }
 
+func TestReplaceThreadResetsSizeAtomically(t *testing.T) {
+	db := testdb.New(t)
+	ctx := t.Context()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	todos := []models.TodoItem{{Content: "after compaction", Status: "pending"}}
+	require.NoError(t, models.SaveTodos(ctx, db, "a", "chat", todos))
+	require.NoError(t, models.RecordRequest(ctx, db, "a", "chat", 900, at, fantasy.NewUserMessage("original")))
+	require.NoError(t, models.RecordRequest(ctx, db, "b", "chat", 17, at))
+	require.NoError(t, db.Exec("ALTER TABLE thread_messages ADD CONSTRAINT test_summary CHECK (message::text NOT LIKE '%reject%')").Error)
+	replace := func(text string) error {
+		return models.ReplaceThread(ctx, db, "a", "chat", []models.StoredMessage{
+			{IsSummary: true, Message: fantasy.NewUserMessage(text)},
+		})
+	}
+	check := func(text string, tokens int64, summary bool) {
+		t.Helper()
+		messages, err := models.LoadThread(ctx, db, "a", "chat")
+		require.NoError(t, err)
+		require.Len(t, messages, 1)
+		assert.Equal(t, text, messages[0].Message.Content[0].(fantasy.TextPart).Text)
+		assert.Equal(t, summary, messages[0].IsSummary)
+		state, err := models.GetThreadState(ctx, db, "a", "chat")
+		require.NoError(t, err)
+		assert.Equal(t, tokens, state.LastInputTokens)
+		assert.Equal(t, todos, state.Todos.Data)
+		require.NotNil(t, state.LastRequestAt)
+		assert.True(t, at.Equal(*state.LastRequestAt))
+	}
+	require.Error(t, replace("reject"))
+	check("original", 900, false)
+	require.NoError(t, replace("short"))
+	check("short", 0, true)
+	other, err := models.GetThreadState(ctx, db, "b", "chat")
+	require.NoError(t, err)
+	assert.EqualValues(t, 17, other.LastInputTokens)
+}
+
 func TestCleanupIdleThreads(t *testing.T) {
 	db := testdb.New(t)
 	ctx := context.Background()

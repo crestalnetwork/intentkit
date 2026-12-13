@@ -447,6 +447,47 @@ func TestCompactionSummarizesOldRounds(t *testing.T) {
 	assert.Less(t, len(thread), 8, "thread shrank below 4 full rounds")
 }
 
+func TestStepLimitPreservesToolResultSize(t *testing.T) {
+	fm := &fakeModel{script: func(int, fantasy.Call) []fantasy.StreamPart {
+		input := fmt.Sprintf(`{"message":"%s","display_message":"Echoing"}`, strings.Repeat("x", 4_000))
+		return toolParts("c1", "echo", input)
+	}}
+	h := newHarness(t, fm, 100_000)
+	h.e.env.Config.MaxSteps = 1
+	require.NotEmpty(t, h.send("limit", "question", false))
+	thread, err := models.LoadThread(t.Context(), h.db, "a1", "limit")
+	require.NoError(t, err)
+	require.NotEmpty(t, thread)
+	last := thread[len(thread)-1]
+	require.Equal(t, fantasy.MessageRoleTool, last.Message.Role)
+	state, err := models.GetThreadState(t.Context(), h.db, "a1", "limit")
+	require.NoError(t, err)
+	// The provider's 50 input + 5 output tokens precede the tool result.
+	assert.EqualValues(t, 55+estimateStored([]models.StoredMessage{last}), state.LastInputTokens)
+}
+
+func TestCompactionWithoutProviderInputCounts(t *testing.T) {
+	fm := &fakeModel{summary: "summary of earlier results", script: func(n int, _ fantasy.Call) []fantasy.StreamPart {
+		if n < 3 {
+			input := fmt.Sprintf(`{"message":"%s","display_message":"Echoing"}`, strings.Repeat("x", 3750))
+			parts := toolParts(fmt.Sprintf("c%d", n), "echo", input)
+			parts[len(parts)-1].Usage = fantasy.Usage{OutputTokens: 5}
+			return parts
+		}
+		return textParts("done", 0, 1)
+	}}
+	h := newHarness(t, fm, 5_000)
+	require.NotEmpty(t, h.send("missing", "question", false))
+	thread, err := models.LoadThread(t.Context(), h.db, "a1", "missing")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(thread), 5)
+	assert.True(t, thread[1].IsSummary, "the growing tool loop must still trigger progress compaction")
+	assert.Equal(t, fantasy.MessageRoleTool, thread[len(thread)-2].Message.Role)
+	state, err := models.GetThreadState(t.Context(), h.db, "a1", "missing")
+	require.NoError(t, err)
+	assert.Zero(t, state.LastInputTokens, "ignore output-only counts when resuming the conversation")
+}
+
 func TestConcurrentAgentCacheRefresh(t *testing.T) {
 	db := testdb.New(t)
 	require.NoError(t, db.Create(&models.Agent{ID: "refresh", Model: "fake"}).Error)

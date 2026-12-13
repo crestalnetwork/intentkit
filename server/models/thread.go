@@ -122,6 +122,12 @@ func ReplaceThread(ctx context.Context, db *gorm.DB, agentID, chatID string, rep
 		if err := tx.Where("agent_id = ? AND chat_id = ?", agentID, chatID).Delete(&ThreadMessage{}).Error; err != nil {
 			return err
 		}
+		// A cancelled next request must not leave a pre-compaction token
+		// count attached to the shorter context. Keep the time and todos.
+		if err := tx.Model(&ThreadState{}).Where("agent_id = ? AND chat_id = ?", agentID, chatID).
+			UpdateColumn("last_input_tokens", 0).Error; err != nil {
+			return err
+		}
 		if len(rows) == 0 {
 			return nil
 		}

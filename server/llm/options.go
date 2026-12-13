@@ -1,6 +1,9 @@
 package llm
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"strings"
 
 	"charm.land/fantasy"
@@ -22,6 +25,22 @@ type CallSettings struct {
 	Effort Effort
 	// Headers are per-request HTTP headers.
 	Headers map[string]string
+}
+
+// ConversationSettings routes a conversation consistently without sending
+// raw identifiers to the provider. Frame the components so separators inside
+// a team, agent or chat ID cannot change the conversation boundary.
+func (m *ModelInfo) ConversationSettings(requested Effort, teamID, agentID, chatID string) CallSettings {
+	if m.Provider != ProviderOpenAI && m.Provider != ProviderOpenCodeGoResponses && m.BYOK != BYOKOpenCodeGo {
+		return m.CallSettings(requested, "")
+	}
+	var key []byte
+	for _, id := range []string{teamID, agentID, chatID} {
+		key = binary.AppendUvarint(key, uint64(len(id)))
+		key = append(key, id...)
+	}
+	digest := sha256.Sum256(key)
+	return m.CallSettings(requested, hex.EncodeToString(digest[:]))
 }
 
 // CallSettings builds the provider options for one request. cacheKey groups

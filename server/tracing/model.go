@@ -13,6 +13,28 @@ import (
 	"github.com/crestalnetwork/intentkit/server/llm"
 )
 
+// GenerationPurpose distinguishes work sharing the same model in cost
+// reports. Use fixed labels only, never a prompt, URL or conversation ID.
+type GenerationPurpose string
+
+const (
+	PurposeCompaction GenerationPurpose = "compaction"
+	PurposeMemory     GenerationPurpose = "memory"
+	PurposeWebpage    GenerationPurpose = "webpage"
+	PurposeTitle      GenerationPurpose = "title"
+	PurposeAvatar     GenerationPurpose = "avatar_prompt"
+)
+
+type purposeKey struct{}
+
+// WithPurpose labels a non-streaming model call for aggregate reporting.
+func WithPurpose(ctx context.Context, purpose GenerationPurpose) context.Context {
+	if !Enabled() {
+		return ctx
+	}
+	return context.WithValue(ctx, purposeKey{}, purpose)
+}
+
 // WrapModel records every call of lm as a generation observation. The
 // wrapper is cheap when tracing is disabled: it checks Enabled per call.
 func WrapModel(lm fantasy.LanguageModel, info *llm.ModelInfo) fantasy.LanguageModel {
@@ -25,8 +47,9 @@ type model struct {
 	info *llm.ModelInfo
 }
 
-func (m *model) start(ctx context.Context, call fantasy.Call) (context.Context, trace.Span) {
+func (m *model) start(ctx context.Context, call fantasy.Call, purpose GenerationPurpose) (context.Context, trace.Span) {
 	attrs := append([]attribute.KeyValue{
+		attribute.String("intentkit.llm.purpose", string(purpose)),
 		attribute.String("gen_ai.operation.name", "chat"),
 		attribute.String("gen_ai.provider.name", string(m.info.Provider)),
 		attribute.String("gen_ai.request.model", m.id),
@@ -63,7 +86,11 @@ func (m *model) Generate(ctx context.Context, call fantasy.Call) (*fantasy.Respo
 	if !Enabled() {
 		return m.LanguageModel.Generate(ctx, call)
 	}
-	ctx, span := m.start(ctx, call)
+	purpose, _ := ctx.Value(purposeKey{}).(GenerationPurpose)
+	if purpose == "" {
+		purpose = "other"
+	}
+	ctx, span := m.start(ctx, call, purpose)
 	resp, err := m.LanguageModel.Generate(ctx, call)
 	var out string
 	var u fantasy.Usage
@@ -73,7 +100,11 @@ func (m *model) Generate(ctx context.Context, call fantasy.Call) (*fantasy.Respo
 			out = llm.ResponseText(resp.Content)
 		}
 	}
-	m.finish(ctx, span, out, u, err)
+	spanErr := err
+	if spanErr == nil {
+		spanErr = llm.CheckCompletion(resp)
+	}
+	m.finish(ctx, span, out, u, spanErr)
 	return resp, err
 }
 
@@ -82,7 +113,7 @@ func (m *model) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamRe
 	if !Enabled() {
 		return m.LanguageModel.Stream(ctx, call)
 	}
-	sctx, span := m.start(ctx, call)
+	sctx, span := m.start(ctx, call, "agent")
 	started := time.Now()
 	inner, err := m.LanguageModel.Stream(sctx, call)
 	if err != nil {

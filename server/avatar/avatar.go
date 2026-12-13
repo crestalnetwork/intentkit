@@ -20,13 +20,12 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/fantasy"
 	"go.uber.org/zap"
 
-	"github.com/crestalnetwork/intentkit/server/llm"
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/tool"
 	"github.com/crestalnetwork/intentkit/server/toolsets/image/media"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // Provider endpoints; variables so tests can point them at fakes.
@@ -141,22 +140,14 @@ func (g *Generator) imagePrompt(ctx context.Context, system, profile string) (st
 	if info == nil {
 		return "", errors.New("no summarize model is configured")
 	}
-	lm, err := g.env.LLM.LanguageModel(ctx, info)
-	if err != nil {
-		return "", err
-	}
 	ctx, cancel := context.WithTimeout(ctx, promptTimeout)
 	defer cancel()
-	settings := info.CallSettings(llm.EffortNone, "")
-	resp, err := lm.Generate(ctx, fantasy.Call{
-		Prompt:          fantasy.Prompt{fantasy.NewSystemMessage(system), fantasy.NewUserMessage(profile)},
-		ProviderOptions: settings.ProviderOptions,
-		MaxOutputTokens: settings.MaxOutputTokens,
-	})
+	ctx = tracing.WithPurpose(ctx, tracing.PurposeAvatar)
+	text, _, err := g.env.LLM.Complete(ctx, info, system, profile)
 	if err != nil {
 		return "", err
 	}
-	text := strings.TrimSpace(llm.ResponseText(resp.Content))
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", errors.New("empty image prompt")
 	}

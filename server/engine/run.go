@@ -363,7 +363,7 @@ func (st *runState) run(ctx context.Context) {
 		// The provider's count of the last request beats the estimate.
 		st.tokens = int(state.LastInputTokens) + estimateMessages([]fantasy.Message{turn})
 	} else {
-		st.tokens = estimateMessages(storedMessages(st.view))
+		st.tokens = estimateStored(st.view)
 	}
 	st.maybeCompact(ctx, state.LastRequestAt)
 	scope.Todos = state.Todos.Data
@@ -384,7 +384,7 @@ func (st *runState) run(ctx context.Context) {
 	if agent.ReasoningEffort != nil {
 		effort = llm.Effort(*agent.ReasoningEffort)
 	}
-	settings := model.CallSettings(effort, in.AgentID+"-"+in.ChatID)
+	settings := model.ConversationSettings(effort, scope.TeamID, in.AgentID, in.ChatID)
 	agentTools := make([]fantasy.AgentTool, len(tools))
 	for i, t := range tools {
 		agentTools[i] = t
@@ -405,7 +405,9 @@ func (st *runState) run(ctx context.Context) {
 			st.maybeCompact(ctx, ptrTime(time.Now()))
 			msgs := make([]fantasy.Message, 0, len(st.view)+1)
 			msgs = append(msgs, fantasy.NewSystemMessage(system))
-			msgs = append(msgs, storedMessages(st.view)...)
+			for _, m := range st.view {
+				msgs = append(msgs, m.Message)
+			}
 			if model.CacheBreakpoints() {
 				markCacheBreakpoints(msgs)
 			}
@@ -640,7 +642,12 @@ func (st *runState) resolveToolsets(ctx context.Context, sets []*tool.Toolset) [
 		})
 	}
 	wg.Wait()
-	return slices.Concat(found...)
+	// Discovery order can vary between requests and invalidate a cached
+	// prompt prefix. Keep resolver priority for duplicate names and leave
+	// shared resolver results untouched.
+	tools := slices.Concat(found...)
+	slices.SortStableFunc(tools, func(a, b *tool.Tool) int { return strings.Compare(a.Name, b.Name) })
+	return tools
 }
 
 func resolveTools(ctx context.Context, ts *tool.Toolset, scope *tool.Scope) (tools []*tool.Tool, err error) {
@@ -699,7 +706,7 @@ func (st *runState) maybeCompact(ctx context.Context, lastRequest *time.Time) {
 		return
 	}
 	st.view = compacted
-	st.tokens = estimateMessages(storedMessages(compacted))
+	st.tokens = estimateStored(compacted)
 	st.log.Info("thread compacted", zap.Int("tokens", st.tokens), zap.Int("messages", len(compacted)))
 }
 

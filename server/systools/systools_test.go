@@ -264,7 +264,7 @@ func TestReadWebpageDirectJSON(t *testing.T) {
 	defer srv.Close()
 	env := tooltest.Env(t)
 	ctx, _ := scopeCtx(env, teamAgent("a1"), true)
-	text, isErr, err := tooltest.Call(ctx, readWebpage, map[string]any{"url": srv.URL})
+	text, isErr, err := tooltest.Call(ctx, newWebpageReader(), map[string]any{"url": srv.URL})
 	require.NoError(t, err)
 	assert.False(t, isErr)
 	assert.Equal(t, `{"ok":true}`, text)

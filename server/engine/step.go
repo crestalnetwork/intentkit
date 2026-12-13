@@ -258,24 +258,30 @@ func (r *stepRecorder) stepFinish(step fantasy.StepResult) error {
 		}
 		r.usageSaved = true
 	}
+	u := st.model.NormalizeUsage(step.Usage)
+	if u.InputTokens > 0 {
+		st.tokens = int(u.InputTokens + u.OutputTokens)
+	}
 	msgs := make([]fantasy.Message, 0, len(step.Messages))
 	for _, m := range step.Messages {
 		msgs = append(msgs, withoutFiles(m))
-	}
-	u := r.st.model.NormalizeUsage(step.Usage)
-	if err := models.RecordRequest(ctx, st.e.env.DB, st.in.AgentID, st.in.ChatID, u.InputTokens+u.OutputTokens, time.Now().UTC(), msgs...); err != nil {
-		st.log.Error("persist step", zap.Error(err))
-	}
-	for _, m := range step.Messages {
 		st.view = append(st.view, models.StoredMessage{Message: m})
-	}
-	var toolMsgs []fantasy.Message
-	for _, m := range step.Messages {
-		if m.Role == fantasy.MessageRoleTool {
-			toolMsgs = append(toolMsgs, m)
+		// Tool results arrive after the provider reports its usage. Include
+		// them even when cancellation or the step limit ends this run here.
+		if u.InputTokens <= 0 || m.Role == fantasy.MessageRoleTool {
+			st.tokens += estimateMessages([]fantasy.Message{m})
 		}
 	}
-	st.tokens = int(u.InputTokens+u.OutputTokens) + estimateMessages(toolMsgs)
+	// An output count alone says nothing about the size of the input.
+	// Leave the saved count unset to re-estimate the history on resume.
+	var size int64
+	if u.InputTokens > 0 {
+		size = int64(st.tokens)
+	}
+	if err := models.RecordRequest(ctx, st.e.env.DB, st.in.AgentID, st.in.ChatID, size, time.Now().UTC(), msgs...); err != nil {
+		st.log.Error("persist step", zap.Error(err))
+	}
+
 	r.lastCalls = len(step.Content.ToolCalls()) > 0
 	return nil
 }

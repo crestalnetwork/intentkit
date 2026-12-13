@@ -17,6 +17,7 @@ import (
 
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/netguard"
+	"github.com/crestalnetwork/intentkit/server/textutil"
 	"github.com/crestalnetwork/intentkit/server/tool"
 	"github.com/crestalnetwork/intentkit/server/tracing"
 )
@@ -26,7 +27,7 @@ import (
 // not depend on the model; store_image comes with them when object storage
 // is configured.
 func searchTools(s *tool.Scope) []*tool.Tool {
-	out := []*tool.Tool{webSearch, readWebpage}
+	out := []*tool.Tool{webSearch, newWebpageReader()}
 	if s.Env.Storage != nil {
 		out = append(out, storeImage)
 	}
@@ -197,7 +198,7 @@ func formatHits(query string, hits []searchHit) string {
 // Webpage reading.
 
 const (
-	maxPageChars  = 50_000
+	maxPageBytes  = 50_000
 	noContent     = "The URL returned no content."
 	pageTimeout   = 2 * time.Minute
 	cfMaxAttempts = 3
@@ -218,15 +219,20 @@ type readWebpageInput struct {
 	URL string `json:"url" description:"The URL of the webpage to read"`
 }
 
-var readWebpage = tool.New(tool.Spec{
-	Name:  "read_webpage_cloudflare",
-	Title: "Read Webpage",
-	Description: "Read a webpage or API endpoint and return its content. " +
-		"JSON and other plain-text responses are returned as-is; webpages are " +
-		"rendered via Cloudflare Browser Rendering and converted to markdown. " +
-		"Useful when you need to read and understand the content of a specific URL.",
-	Parallel: true,
-}, func(ctx context.Context, in readWebpageInput) (tool.Result, error) {
+func newWebpageReader() *tool.Tool {
+	reader := new(pageReader)
+	return tool.New(tool.Spec{
+		Name:  "read_webpage_cloudflare",
+		Title: "Read Webpage",
+		Description: "Read a webpage or API endpoint and return its content. " +
+			"JSON and other plain-text responses are returned as-is; webpages are " +
+			"rendered via Cloudflare Browser Rendering and converted to markdown. " +
+			"Useful when you need to read and understand the content of a specific URL.",
+		Parallel: true,
+	}, reader.read)
+}
+
+func (r *pageReader) read(ctx context.Context, in readWebpageInput) (tool.Result, error) {
 	s := tool.ScopeFrom(ctx)
 	var stats tracing.WebpageStats
 	defer stats.Record(ctx)
@@ -237,6 +243,8 @@ var readWebpage = tool.New(tool.Spec{
 		return tool.Result{}, err
 	}
 	if ok {
+		stats.Cleanup = "direct"
+		stats.SourceBytes = len(direct)
 		if strings.TrimSpace(direct) == "" {
 			return tool.Text(noContent), nil
 		}
@@ -250,15 +258,16 @@ var readWebpage = tool.New(tool.Spec{
 	if err != nil {
 		return tool.Result{}, err
 	}
-	if md == "" {
+	if strings.TrimSpace(md) == "" {
+		stats.Cleanup = "empty"
 		return tool.Text(noContent), nil
 	}
-	content := cleanWithLLM(readCtx, s, normalizeWhitespace(md))
+	content := r.clean(readCtx, s, normalizeWhitespace(md), &stats)
 	if err := ctx.Err(); err != nil {
 		return tool.Result{}, err
 	}
-	return tool.Text(truncatePage(content)), nil
-})
+	return tool.Text(content), nil
+}
 
 var directTypes = map[string]bool{
 	"application/json": true, "text/plain": true, "text/markdown": true, "text/csv": true,
@@ -299,7 +308,7 @@ func directFetch(ctx context.Context, client *http.Client, raw string, stats *tr
 	if resp.StatusCode != http.StatusOK || !directTypes[ct] && !strings.HasSuffix(ct, "+json") {
 		return "", false, ctx.Err()
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4*maxPageChars))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4*maxPageBytes))
 	if err != nil {
 		return "", false, ctx.Err()
 	}
@@ -391,40 +400,21 @@ var (
 )
 
 func normalizeWhitespace(s string) string {
+	// Indentation and spaces inside Markdown code and nested lists carry
+	// meaning. Keep them intact for both extraction and content matching.
+	if strings.Contains(s, "`") || strings.Contains(s, "~~~") || strings.Contains(s, "\n  ") || strings.HasPrefix(s, "  ") {
+		return s
+	}
 	return multiBlank.ReplaceAllString(multiSpace.ReplaceAllString(s, " "), "\n\n")
 }
 
 func truncatePage(s string) string {
-	if len(s) <= maxPageChars {
+	if len(s) <= maxPageBytes {
 		return s
 	}
-	return tool.Truncate(s, maxPageChars) + "\n\n... (content truncated)"
-}
-
-// cleanWithLLM strips boilerplate with a long-context model; on any failure
-// the raw markdown is returned.
-func cleanWithLLM(ctx context.Context, s *tool.Scope, content string) string {
-	if s.Env.LLM == nil {
-		return content
-	}
-	info := s.Env.LLM.Catalog().PickLongContext()
-	if info == nil {
-		return content
-	}
-	text, usage, err := s.Env.LLM.Complete(ctx, info, cleanContentPrompt, content)
-	if err != nil {
-		if ctx.Err() == nil {
-			s.Env.Log.Warn("could not clean webpage")
-		}
-		return content
-	}
-	if s.ChargeInternalLLM != nil {
-		s.ChargeInternalLLM(ctx, info, usage)
-	}
-	if strings.TrimSpace(text) != "" {
-		return text
-	}
-	return content
+	const notice = "\n\n... (content truncated)"
+	cut, _ := textutil.Cut(s, maxPageBytes-len(notice))
+	return cut + notice
 }
 
 // Image persistence.
