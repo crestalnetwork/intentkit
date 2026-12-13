@@ -139,6 +139,29 @@ func StartTool(ctx context.Context, name, input string) (context.Context, func(o
 	}
 }
 
+// MemoryStats measures successful appends, including ones still awaiting
+// synthesis. Never attach claims, evidence, source IDs or query terms.
+type MemoryStats struct {
+	ClaimClipped, EvidenceClipped, ContinuationSaved bool
+	Outcome                                          string
+	Entries, PromptChars                             int
+}
+
+// Record annotates the record_memory tool span.
+func (m *MemoryStats) Record(ctx context.Context) {
+	if !Enabled() {
+		return
+	}
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.Bool("intentkit.memory.claim_clipped", m.ClaimClipped),
+		attribute.Bool("intentkit.memory.evidence_clipped", m.EvidenceClipped),
+		attribute.Bool("intentkit.memory.continuation_saved", m.ContinuationSaved),
+		attribute.String("intentkit.memory.synthesis", m.Outcome),
+		attribute.Int("intentkit.memory.entries", m.Entries),
+		attribute.Int("intentkit.memory.prompt_chars", m.PromptChars),
+	)
+}
+
 // WebpageStats records timings and counters without URLs or page data.
 type WebpageStats struct {
 	Direct, Wait, Render               time.Duration

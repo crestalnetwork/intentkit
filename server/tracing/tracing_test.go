@@ -108,6 +108,28 @@ func TestRunGenerationAndTool(t *testing.T) {
 	assert.EqualValues(t, 40, run.info.cached.Load())
 }
 
+func TestMemoryStats(t *testing.T) {
+	ended := record(t)
+	capture.Store(true)
+	ctx, finish := StartTool(t.Context(), "record_memory", "private-claim")
+	stats := MemoryStats{
+		ClaimClipped: true, ContinuationSaved: true, Outcome: "saved", Entries: 50, PromptChars: 7300,
+	}
+	stats.Record(ctx)
+	finish("private-evidence", nil)
+	require.Len(t, ended(), 1)
+	data := attrs(ended()[0])
+	assert.True(t, data["intentkit.memory.claim_clipped"].AsBool())
+	assert.True(t, data["intentkit.memory.continuation_saved"].AsBool())
+	assert.False(t, data["intentkit.memory.evidence_clipped"].AsBool())
+	assert.Equal(t, "saved", data["intentkit.memory.synthesis"].AsString())
+	assert.EqualValues(t, 50, data["intentkit.memory.entries"].AsInt64())
+	assert.EqualValues(t, 7300, data["intentkit.memory.prompt_chars"].AsInt64())
+	for _, value := range data {
+		assert.NotContains(t, value.AsString(), "private-")
+	}
+}
+
 func TestWebpageStats(t *testing.T) {
 	ended := record(t)
 	capture.Store(true)

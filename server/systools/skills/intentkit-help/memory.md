@@ -31,6 +31,8 @@ Every conversation has team memory plus one more scope:
 - **Channel**: purpose of the chat, its subject, participation rules (when to answer or stay quiet, whose instructions count), and its conventions.
 - **Scheduled task**: setup and scope, cursors (where the last run got to), already-covered items (to avoid repeats), baselines to compare against, blockers and next steps, and method notes.
 
+For a detail missing from the summary, the agent can search its own active findings about the team's subject facts or the current task's tracking topics. The search returns up to five dated matches. It excludes personal and channel memories, evidence, statements and findings at or before the latest statement on that topic.
+
 ## Correcting or removing a memory
 
 Tell **the same agent** in a conversation, plainly:

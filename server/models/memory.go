@@ -58,8 +58,8 @@ type MemoryEntry struct {
 // TableName implements gorm's Tabler.
 func (MemoryEntry) TableName() string { return "memory_entries" }
 
-// MemorySummary maps memory_summaries: one topic's synthesized state, the
-// only thing a prompt renders. It is a cache of the topic's active entries
+// MemorySummary maps memory_summaries: one topic's synthesized state.
+// It is a cache of the topic's active entries
 // with the conflicts already resolved.
 type MemorySummary struct {
 	ID            string            `gorm:"primaryKey" json:"id"`
@@ -222,12 +222,42 @@ func InsertMemoryEntry(ctx context.Context, db *gorm.DB, e *MemoryEntry) error {
 	return db.WithContext(ctx).Create(e).Error
 }
 
-// ActiveMemoryEntries returns a topic's active entries, newest first, at
-// most limit.
-func ActiveMemoryEntries(ctx context.Context, db *gorm.DB, ref MemoryTopicRef, limit int) ([]MemoryEntry, error) {
+// SynthesisMemoryEntries reserves space for the most recent statements so
+// a burst of findings cannot displace them. Fill the rest by recency, then
+// restore chronological priority for the model. Only fetch prompt fields.
+func SynthesisMemoryEntries(ctx context.Context, db *gorm.DB, ref MemoryTopicRef, limit, reserve int) ([]MemoryEntry, error) {
 	var rows []MemoryEntry
-	err := db.WithContext(ctx).Where(topicWhere, topicArgs(ref)...).
-		Order("created_at DESC, id DESC").Limit(limit).Find(&rows).Error
+	args := append(topicArgs(ref), reserve, limit)
+	err := db.WithContext(ctx).Raw(`SELECT claim, evidence, user_stated, created_at FROM (
+			SELECT * FROM (
+				SELECT id, claim, evidence, user_stated, created_at,
+					row_number() OVER (PARTITION BY user_stated ORDER BY created_at DESC, id DESC) AS rn
+				FROM memory_entries WHERE `+topicWhere+`
+			) ranked ORDER BY (user_stated AND rn <= ?) DESC, created_at DESC, id DESC LIMIT ?
+		) chosen ORDER BY created_at DESC, id DESC`, args...).Scan(&rows).Error
+	return rows, err
+}
+
+// MemoryFinding exposes only the dated claim. Evidence and provenance are
+// private to the store.
+type MemoryFinding struct {
+	Claim     string
+	CreatedAt time.Time
+}
+
+// SearchMemoryFindings treats the search term literally. A statement can
+// correct or withdraw any previous finding on this topic, so never return
+// anything at or before the newest statement, even if it matches.
+func SearchMemoryFindings(ctx context.Context, db *gorm.DB, ref MemoryTopicRef, term string, limit int) ([]MemoryFinding, error) {
+	var rows []MemoryFinding
+	args := append(topicArgs(ref), topicArgs(ref)...)
+	args = append(args, term, limit)
+	err := db.WithContext(ctx).Raw(`SELECT claim, created_at FROM memory_entries
+		WHERE `+topicWhere+` AND NOT user_stated
+			AND created_at > COALESCE((SELECT max(created_at) FROM memory_entries
+				WHERE `+topicWhere+` AND user_stated), '-infinity'::timestamptz)
+			AND strpos(lower(claim), lower(?)) > 0
+		ORDER BY created_at DESC, id DESC LIMIT ?`, args...).Scan(&rows).Error
 	return rows, err
 }
 

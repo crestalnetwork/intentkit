@@ -3,6 +3,8 @@ package systools
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +21,9 @@ import (
 
 	"github.com/crestalnetwork/intentkit/server/llm"
 	"github.com/crestalnetwork/intentkit/server/models"
+	"github.com/crestalnetwork/intentkit/server/rlock"
 	"github.com/crestalnetwork/intentkit/server/tool"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // Scoped long-term memory.
@@ -30,8 +34,8 @@ import (
 //   - Append-only. record_memory inserts; nothing edits or deletes. A
 //     correction is a newer entry, and the synthesis is where it displaces
 //     the older one, so no write has to adjudicate against what is there.
-//   - The summary resolves the conflicts. One cheap model call per write
-//     rebuilds the topic whole from its active entries: what a person
+//   - The summary resolves the conflicts. A bounded synthesis over recent
+//     active entries gives priority to statements: what a person
 //     stated outranks what the agent worked out, whatever the dates; between
 //     two of the same kind the later one wins; a live contradiction between
 //     the two becomes a question to raise, not a silent pick.
@@ -46,10 +50,7 @@ import (
 // consuming team plus one of cron, channel or user.
 
 const (
-	// synthesisInputCap bounds the cost of a rebuild: the synthesis reads a
-	// topic's newest entries only. Past it the oldest active entries stop
-	// reaching the summary; findings age out on their own, statements do
-	// not, so the fix when that matters is compaction, not a bigger cap.
+	// Reserve up to constraintsPerTopic of these slots for statements.
 	synthesisInputCap = 50
 	// fallbackRenderCap is how many raw entries a topic without a summary
 	// renders.
@@ -65,6 +66,10 @@ const (
 	// synthesisEvidenceChars: evidence is shown to the synthesis shorter
 	// than it is stored; the model only needs enough to weigh the claim.
 	synthesisEvidenceChars = 400
+	// Keep the complete synthesis view for statements and recent entries.
+	// Older findings still carry the claim and a short source excerpt.
+	recentEvidenceEntries = 8
+	olderEvidenceChars    = 100
 
 	// A claim is one sentence: refused past the cap plus a grace (the
 	// refusal quotes the cap alone), trimmed to the cap inside the grace.
@@ -89,8 +94,7 @@ const (
 
 	// Every run reads its blocks for the system prompt. A short in-process
 	// cache absorbs the reads of busy scopes (a team, a group chat); writes
-	// tombstone the entry so the next run here sees the rebuild, and other
-	// instances converge within the TTL.
+	// invalidate the entry here and over the bus, with the TTL as backstop.
 	blockCacheTTL = 60 * time.Second
 	blockCacheMax = 1024
 )
@@ -128,46 +132,55 @@ var recordMemory = tool.New(tool.Spec{
 	Parallel:    true,
 }, runRecordMemory)
 
-// runRecordMemory checks only what the store cannot: that the scope is
-// active in this conversation (the engine resolves only known scopes). The
-// topic whitelist and the claim's shape are checkEntry's.
-func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, error) {
-	s := tool.ScopeFrom(ctx)
-	if in.UserStated == nil {
-		return tool.Result{}, memoryInputError{"missing_user_stated", "validation error: user_stated is required"}
-	}
+// memoryRef always gets the key from the run, never from tool arguments.
+func memoryRef(s *tool.Scope, scope, topic string) (models.MemoryTopicRef, error) {
 	if s.IsSubAgent() {
-		return tool.Result{}, memoryInputError{"sub_agent", "Memory is not available in sub-agent runs: the entry agent " +
+		return models.MemoryTopicRef{}, memoryInputError{"sub_agent", "Memory is not available in sub-agent runs: the entry agent " +
 			"owns the conversation's memory."}
 	}
-	i := slices.IndexFunc(s.MemoryScopes, func(m tool.MemoryScope) bool { return m.Scope == in.Scope })
+	i := slices.IndexFunc(s.MemoryScopes, func(m tool.MemoryScope) bool { return m.Scope == scope && m.Key != "" })
 	if i < 0 {
 		named := make([]string, len(s.MemoryScopes))
 		for j, m := range s.MemoryScopes {
 			named[j] = "`" + m.Scope + "`"
 		}
-		return tool.Result{}, memoryInputError{"inactive_scope", fmt.Sprintf("No `%s` memory in this conversation — available here: %s.",
-			in.Scope, strings.Join(named, ", "))}
+		return models.MemoryTopicRef{}, memoryInputError{"inactive_scope", fmt.Sprintf("No `%s` memory in this conversation — available here: %s.",
+			scope, strings.Join(named, ", "))}
 	}
-	ref := models.MemoryTopicRef{AgentID: s.Agent.ID, Scope: in.Scope, ScopeKey: s.MemoryScopes[i].Key, Topic: in.Topic}
+	return models.MemoryTopicRef{AgentID: s.Agent.ID, Scope: scope, ScopeKey: s.MemoryScopes[i].Key, Topic: topic}, nil
+}
+
+func runRecordMemory(ctx context.Context, in recordMemoryInput) (tool.Result, error) {
+	s := tool.ScopeFrom(ctx)
+	if in.UserStated == nil {
+		return tool.Result{}, memoryInputError{"missing_user_stated", "validation error: user_stated is required"}
+	}
+	ref, err := memoryRef(s, in.Scope, in.Topic)
+	if err != nil {
+		return tool.Result{}, err
+	}
 	entry := &models.MemoryEntry{Claim: in.Claim, Evidence: in.Evidence, UserStated: *in.UserStated,
 		SourceUser: s.UserID, SourceChat: s.ChatID}
-	if err := recordEntry(ctx, s.Env, ref, entry, s.ChargeInternalLLM); err != nil {
+	var stats tracing.MemoryStats
+	if err := recordEntry(ctx, s.Env, ref, entry, s.ChargeInternalLLM, &stats); err != nil {
 		if _, ok := errors.AsType[memoryInputError](err); ok {
 			return tool.Result{}, err
 		}
 		s.Env.Log.Error("record_memory failed", zap.String("agent", ref.AgentID), zap.Error(err))
 		return tool.Result{}, fmt.Errorf("failed to record memory: %w", err)
 	}
+	stats.Record(ctx)
 	kind := "as your own finding"
 	if *in.UserStated {
 		kind = "as stated by them"
 	}
 	msg := fmt.Sprintf("Recorded to %s memory under `%s` %s; it reads back next turn.", in.Scope, in.Topic, kind)
-	if entry.Claim != strings.TrimSpace(in.Claim) {
+	if stats.ContinuationSaved {
+		msg += " The claim exceeded 300 characters. Its ending was saved in evidence."
+	} else if stats.ClaimClipped {
 		msg += fmt.Sprintf(" Only the first %d characters of `claim` were saved.", claimCharCap)
 	}
-	if entry.Evidence != strings.TrimSpace(in.Evidence) {
+	if stats.EvidenceClipped {
 		msg += fmt.Sprintf(" Only the first %d characters of `evidence` were saved.", evidenceCharCap)
 	}
 	return tool.Text(msg), nil
@@ -196,26 +209,41 @@ func checkEntry(scope, topic, claim string) (string, error) {
 // fails is logged and swallowed: the entry is committed, and that is what
 // the caller was promised. Until the next write or the sweep heals it, the
 // topic renders its previous summary, or its raw entries on a first write.
-func recordEntry(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef, e *models.MemoryEntry, charge chargeFunc) error {
+func recordEntry(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef, e *models.MemoryEntry, charge chargeFunc, stats *tracing.MemoryStats) error {
 	claim, err := checkEntry(ref.Scope, ref.Topic, e.Claim)
 	if err != nil {
 		return err
 	}
 	e.AgentID, e.Scope, e.ScopeKey, e.Topic = ref.AgentID, ref.Scope, ref.ScopeKey, ref.Topic
-	e.Claim = claim
-	e.Evidence = clipRunes(strings.TrimSpace(e.Evidence), evidenceCharCap)
+	original, evidence := strings.TrimSpace(e.Claim), strings.TrimSpace(e.Evidence)
+	e.Claim, e.Evidence = claim, clipRunes(evidence, evidenceCharCap)
+	stats.ClaimClipped, stats.EvidenceClipped = original != claim, evidence != e.Evidence
+	if stats.ClaimClipped && !stats.EvidenceClipped {
+		// Preserve the tail allowed by the grace period when it fits without
+		// displacing any supplied evidence. Keep it in the model's view.
+		tail := "[Claim continuation] " + original[len(claim):]
+		if evidence != "" {
+			tail += "\n" + evidence
+		}
+		if utf8.RuneCountInString(tail) <= evidenceCharCap {
+			e.Evidence = tail
+			stats.ContinuationSaved = true
+		}
+	}
 	if err := models.InsertMemoryEntry(ctx, env.DB, e); err != nil {
 		return err
 	}
 	// the fallback renders the new entry until the rebuild lands
-	memoryBlocks.drop(blockKey{ref.AgentID, ref.Scope, ref.ScopeKey})
+	invalidateMemory(ctx, env, ref)
 
 	syn, err := newSynthesizer(ctx, env, charge)
 	if err != nil {
+		stats.Outcome = "unavailable"
 		env.Log.Warn("no memory synthesis model; entries stand unsummarized", zap.Error(err))
 		return nil
 	}
-	if err := rebuildTopic(ctx, env, ref, syn); err != nil {
+	if err := rebuildTopic(ctx, env, ref, syn, stats); err != nil {
+		stats.Outcome = "failed"
 		env.Log.Warn("memory synthesis failed; the entry stands", refFields(ref, err)...)
 	}
 	return nil
@@ -275,7 +303,7 @@ func synthesisPrompt(scope, topic string, entries []models.MemoryEntry) string {
 	fmt.Fprintf(&b, "WHAT BELONGS HERE: %s\n", guidance)
 	fmt.Fprintf(&b, "BUDGET: at most %d characters of summary, at most %d constraints.\n", summaryCharCap, constraintsPerTopic)
 	b.WriteString("\nENTRIES (newest first):")
-	for _, e := range entries {
+	for i, e := range entries {
 		kind := "FOUND"
 		if e.UserStated {
 			kind = "STATED"
@@ -283,7 +311,11 @@ func synthesisPrompt(scope, topic string, entries []models.MemoryEntry) string {
 		fmt.Fprintf(&b, "\n- {\"date\": %s, \"kind\": %s, \"claim\": %s", jsonString(e.CreatedAt.UTC().Format(time.DateOnly)),
 			jsonString(kind), jsonString(e.Claim))
 		if e.Evidence != "" {
-			fmt.Fprintf(&b, ", \"evidence\": %s", jsonString(clipRunes(e.Evidence, synthesisEvidenceChars)))
+			limit := synthesisEvidenceChars
+			if i >= recentEvidenceEntries && !e.UserStated && !strings.HasPrefix(e.Evidence, "[Claim continuation] ") {
+				limit = olderEvidenceChars
+			}
+			fmt.Fprintf(&b, ", \"evidence\": %s", jsonString(clipRunes(e.Evidence, limit)))
 		}
 		b.WriteString("}")
 	}
@@ -378,6 +410,35 @@ func (s *synthesizer) synthesize(ctx context.Context, prompt string) (models.Mem
 	return parseSynthesis(llm.ResponseText(resp.Content))
 }
 
+var localRebuilds = rlock.NewLocker(nil, nil)
+
+// claimRebuild coalesces simultaneous rebuilds of the same snapshot. A new
+// entry has a different watermark and can start immediately. Locks are only
+// a cost optimization, so the conditional database write remains decisive.
+func claimRebuild(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef, w models.MemoryWatermark) (func(), error) {
+	var created, updated int64
+	if w.MaxCreated != nil {
+		created = w.MaxCreated.UnixMicro()
+	}
+	if w.MaxUpdated != nil {
+		updated = w.MaxUpdated.UnixMicro()
+	}
+	key := fmt.Sprintf("intentkit:memory:rebuild:%x:%d:%d:%d", sha256.Sum256([]byte(
+		ref.AgentID+"\x00"+ref.Scope+"\x00"+ref.ScopeKey+"\x00"+ref.Topic)), w.Count, created, updated)
+	if env.Redis != nil {
+		release, err := rlock.NewLocker(env.Redis, env.Log).Acquire(ctx, key, 0)
+		if err == nil || errors.Is(err, rlock.ErrBusy) || ctx.Err() != nil {
+			return release, err
+		}
+		env.Log.Warn("memory coordination unavailable; coalescing locally", zap.Error(err))
+	}
+	return localRebuilds.Acquire(ctx, key, 0)
+}
+
+func memorySnapshot(ctx context.Context, db *gorm.DB, read func(*gorm.DB) error) error {
+	return db.WithContext(ctx).Transaction(read, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+}
+
 // rebuildTopic regenerates one topic's summary from its active entries.
 //
 // The model call holds no database connection: a burst of writes would
@@ -386,21 +447,43 @@ func (s *synthesizer) synthesize(ctx context.Context, prompt string) (models.Mem
 // then write only if the fingerprint still matches. A rebuild overtaken
 // mid-flight writes nothing, because whoever overtook it is rebuilding over
 // the newer state anyway.
-func rebuildTopic(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef, syn *synthesizer) error {
-	watermark, err := models.GetMemoryWatermark(ctx, env.DB, ref)
+func rebuildTopic(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef, syn *synthesizer, stats *tracing.MemoryStats) error {
+	// Fingerprint exactly the snapshot the model will read. The transaction
+	// ends before acquiring a lock or invoking any external service.
+	var watermark models.MemoryWatermark
+	var entries []models.MemoryEntry
+	err := memorySnapshot(ctx, env.DB, func(tx *gorm.DB) error {
+		var err error
+		watermark, err = models.GetMemoryWatermark(ctx, tx, ref)
+		if err != nil {
+			return err
+		}
+		entries, err = models.SynthesisMemoryEntries(ctx, tx, ref, synthesisInputCap, constraintsPerTopic)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	entries, err := models.ActiveMemoryEntries(ctx, env.DB, ref, synthesisInputCap)
+	release, err := claimRebuild(ctx, env, ref, watermark)
+	if errors.Is(err, rlock.ErrBusy) {
+		stats.Outcome = "coalesced"
+		return nil
+	}
 	if err != nil {
 		return err
 	}
+	defer release()
 	// with no active entries left the row is cleared without paying for a
 	// call
 	var out models.MemorySynthesis
 	if len(entries) > 0 {
-		if out, err = syn.synthesize(ctx, synthesisPrompt(ref.Scope, ref.Topic, entries)); err != nil {
+		prompt := synthesisPrompt(ref.Scope, ref.Topic, entries)
+		stats.Entries, stats.PromptChars = len(entries), utf8.RuneCountInString(prompt)
+		if out, err = syn.synthesize(ctx, prompt); err != nil {
 			return err
+		}
+		if len(out.Constraints) == 0 && strings.TrimSpace(out.Summary) == "" {
+			return errors.New("empty synthesis for active memory entries")
 		}
 	}
 	// Newest kept: the synthesis has already dropped what is superseded,
@@ -419,10 +502,12 @@ func rebuildTopic(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef,
 		return err
 	}
 	if !written {
+		stats.Outcome = "superseded"
 		env.Log.Info("memory rebuild skipped — entries changed under it", refFields(ref, nil)...)
 		return nil
 	}
-	memoryBlocks.drop(blockKey{ref.AgentID, ref.Scope, ref.ScopeKey})
+	stats.Outcome = "saved"
+	invalidateMemory(ctx, env, ref)
 	return nil
 }
 
@@ -485,7 +570,7 @@ func sweepMemory(ctx context.Context, env *tool.Env, now time.Time, syn *synthes
 		gate <- struct{}{} // in-flight rebuilds fail fast once ctx is done
 		wg.Go(func() {
 			defer func() { <-gate }()
-			if err := rebuildTopic(ctx, env, ref, syn); err != nil {
+			if err := rebuildTopic(ctx, env, ref, syn, &tracing.MemoryStats{}); err != nil {
 				env.Log.Warn("memory sweep rebuild failed", refFields(ref, err)...)
 			}
 		})
@@ -498,12 +583,17 @@ func sweepMemory(ctx context.Context, env *tool.Env, now time.Time, syn *synthes
 
 type blockKey struct{ agentID, scope, scopeKey string }
 
+const memoryTopic = "memory"
+
+func invalidateMemory(ctx context.Context, env *tool.Env, ref models.MemoryTopicRef) {
+	memoryBlocks.drop(blockKey{ref.AgentID, ref.Scope, ref.ScopeKey})
+	// Only the agent ID crosses Redis. No user, team, chat or task key.
+	env.Bus.Publish(ctx, memoryTopic, ref.AgentID)
+}
+
 type cachedBlock struct {
-	block string
-	// tombstone: a write landed; it reads as a miss, and its stamp tells a
-	// read that started before the write not to cache what it fetched
-	tombstone bool
-	stamped   time.Time
+	block   string
+	stamped time.Time
 }
 
 // blockCache is a small bounded TTL cache of rendered blocks, safe for
@@ -512,6 +602,8 @@ type cachedBlock struct {
 type blockCache struct {
 	mu      sync.Mutex
 	entries map[blockKey]cachedBlock
+	// Also covers in-flight misses with no entry to invalidate yet.
+	invalidated time.Time
 }
 
 var memoryBlocks = &blockCache{entries: map[blockKey]cachedBlock{}}
@@ -520,7 +612,7 @@ func (c *blockCache) get(k blockKey, now time.Time) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[k]
-	if !ok || e.tombstone || now.Sub(e.stamped) >= blockCacheTTL {
+	if !ok || now.Sub(e.stamped) >= blockCacheTTL {
 		return "", false
 	}
 	return e.block, true
@@ -529,7 +621,19 @@ func (c *blockCache) get(k blockKey, now time.Time) (string, bool) {
 func (c *blockCache) drop(k blockKey) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.setLocked(k, cachedBlock{tombstone: true, stamped: time.Now()})
+	c.invalidated = time.Now()
+	delete(c.entries, k)
+}
+
+func (c *blockCache) dropAgent(agentID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.invalidated = time.Now()
+	if agentID == "" {
+		clear(c.entries)
+		return
+	}
+	maps.DeleteFunc(c.entries, func(k blockKey, _ cachedBlock) bool { return k.agentID == agentID })
 }
 
 // put caches a block read since started, unless a write (or a newer read)
@@ -537,7 +641,7 @@ func (c *blockCache) drop(k blockKey) {
 func (c *blockCache) put(k blockKey, block string, started time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if cur, ok := c.entries[k]; ok && cur.stamped.After(started) {
+	if cur, ok := c.entries[k]; c.invalidated.After(started) || ok && cur.stamped.After(started) {
 		return
 	}
 	c.setLocked(k, cachedBlock{block: block, stamped: time.Now()})
@@ -596,12 +700,19 @@ func MemoryBlock(ctx context.Context, db *gorm.DB, agentID, scope, scopeKey stri
 // summaries, and the raw entries no summary covers yet (so a fresh write is
 // never invisible while its rebuild is in flight or after it failed).
 func readBlocks(ctx context.Context, db *gorm.DB, agentID string, wanted []tool.MemoryScope) (map[string]string, error) {
-	keys := wanted // tool.MemoryScope is models.MemoryScopeKey
-	summaries, err := models.LoadMemorySummaries(ctx, db, agentID, keys)
-	if err != nil {
-		return nil, err
-	}
-	pending, err := models.PendingMemoryEntries(ctx, db, agentID, keys, fallbackRenderCap)
+	// A rebuild committed between separate snapshots could hide the new
+	// entry from both the old summary and the pending-entry fallback.
+	var summaries []models.MemorySummary
+	var pending []models.PendingMemoryEntry
+	err := memorySnapshot(ctx, db, func(tx *gorm.DB) error {
+		var err error
+		summaries, err = models.LoadMemorySummaries(ctx, tx, agentID, wanted)
+		if err != nil {
+			return err
+		}
+		pending, err = models.PendingMemoryEntries(ctx, tx, agentID, wanted, fallbackRenderCap)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -774,9 +885,9 @@ func clipRunes(s string, n int) string {
 // Prompt section.
 
 var recordingGuideText = "Memory is how anything survives past this conversation. You extend it yourself " +
-	"with the record_memory tool. Keep one durable fact per entry. " +
+	"with the record_memory tool. Keep one durable fact per entry. Skip unchanged facts. " +
 	fmt.Sprintf("Write `claim` as a self-contained sentence of at most %d characters. "+
-		"Put supporting detail in `evidence` (up to %d characters). ", claimCharCap, evidenceCharCap) +
+		"Put essential IDs first and supporting detail in `evidence` (up to %d characters). ", claimCharCap, evidenceCharCap) +
 	"Entries are " +
 	"append-only: to correct something remembered wrongly, record the corrected " +
 	"statement — the newer one displaces the older, and nothing is ever deleted, so " +
@@ -786,7 +897,7 @@ var recordingGuideText = "Memory is how anything survives past this conversation
 	"that genuinely fits: the topics are a CLOSED list, and a fact that fits none of " +
 	"them is not worth recording — do not bend it into a neighbouring one. Say who it " +
 	"came from: what a person told you outranks what you worked out yourself, " +
-	"permanently. What you record here, you will read here — nothing else does.\n" +
+	"permanently. Use search_memory only for a specific historical finding missing from these summaries.\n" +
 	"\n" +
 	"Topics you may record under:"
 

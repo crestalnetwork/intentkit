@@ -16,7 +16,7 @@ import (
 // Tools returns the built-in tools for a run.
 func Tools(s *tool.Scope) []*tool.Tool {
 	a := s.Agent
-	out := []*tool.Tool{currentTime, uiShowCard, uiAskUser, writeTodos, recordMemory}
+	out := []*tool.Tool{currentTime, uiShowCard, uiAskUser, writeTodos, recordMemory, searchMemory}
 	if a.SubAgents.Valid && len(a.SubAgents.Data) > 0 {
 		out = append(out, callAgent)
 	}

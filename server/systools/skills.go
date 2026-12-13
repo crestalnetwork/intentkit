@@ -162,10 +162,11 @@ var skillsBus *bus.Bus
 
 const skillsTopic = "team-skills"
 
-// UseBus shares skill catalog invalidations with the other instances.
+// UseBus shares skill catalog and memory invalidations with other instances.
 func UseBus(b *bus.Bus) {
 	skillsBus = b
 	b.On(skillsTopic, dropTeamSkills)
+	b.On(memoryTopic, memoryBlocks.dropAgent)
 }
 
 // InvalidateTeamSkills drops a team's cached skill catalog after a write,

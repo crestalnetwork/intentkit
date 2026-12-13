@@ -22,6 +22,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/tool"
 	"github.com/crestalnetwork/intentkit/server/tool/tooltest"
+	"github.com/crestalnetwork/intentkit/server/tracing"
 )
 
 // synthModel is a scripted summarize model; only Generate is used (the
@@ -343,12 +344,16 @@ func TestRebuildSkipsWhenEntriesChange(t *testing.T) {
 	syn, err := newSynthesizer(ctx, env, nil)
 	require.NoError(t, err)
 
-	require.NoError(t, rebuildTopic(ctx, env, ref, syn))
+	var firstStats tracing.MemoryStats
+	require.NoError(t, rebuildTopic(ctx, env, ref, syn, &firstStats))
+	assert.Equal(t, "superseded", firstStats.Outcome)
 	sums, err := models.LoadMemorySummaries(ctx, env.DB, agentID, []models.MemoryScopeKey{{Scope: "team", Key: "team1"}})
 	require.NoError(t, err)
 	assert.Empty(t, sums, "an overtaken rebuild writes nothing")
 
-	require.NoError(t, rebuildTopic(ctx, env, ref, syn))
+	var second tracing.MemoryStats
+	require.NoError(t, rebuildTopic(ctx, env, ref, syn, &second))
+	assert.Equal(t, "saved", second.Outcome)
 	sums, err = models.LoadMemorySummaries(ctx, env.DB, agentID, []models.MemoryScopeKey{{Scope: "team", Key: "team1"}})
 	require.NoError(t, err)
 	require.Len(t, sums, 1)
