@@ -147,8 +147,8 @@ func modelSelectionSection(cat *llm.Catalog) string {
 		"specs (pricing, context length, capabilities).\n\n"
 }
 
-// agentManagerPrompt is the Python prompt with tool configuration switched
-// from per-tool names to toolsets (agents enable whole toolsets now).
+// agentManagerPrompt describes the agent configuration workflow, available
+// models and toolset selection.
 func agentManagerPrompt(cat *llm.Catalog) (string, string, string) {
 	rules := "### Workflow\n\n" +
 		"- Call `lead_list_team_agents` first when asked about existing agents.\n" +

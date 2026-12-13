@@ -6,15 +6,13 @@ import (
 	"unicode/utf8"
 )
 
-// separators are tried in order, as in LangChain's
-// RecursiveCharacterTextSplitter: paragraphs, lines, words, characters.
+// separators try paragraph, line, word and character boundaries in order.
 var separators = []string{"\n\n", "\n", " ", ""}
 
-// split cuts text into chunks of at most size characters (runes), with
-// overlap characters shared between neighbors. It follows LangChain's
-// RecursiveCharacterTextSplitter (keep_separator, strip_whitespace), so
-// chunks match what the Python implementation produced. Callers validate
-// overlap < size; out-of-range values fall back to no overlap.
+// split cuts text into chunks of at most size runes with overlap between
+// neighbors. It follows LangChain's RecursiveCharacterTextSplitter with
+// keep_separator and strip_whitespace enabled. Out-of-range overlap falls
+// back to zero.
 func split(text string, size, overlap int) []string {
 	size = max(size, 1)
 	if overlap < 0 || overlap >= size {

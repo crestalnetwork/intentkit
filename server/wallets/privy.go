@@ -39,9 +39,9 @@ type privyClient struct {
 	http                      *http.Client
 }
 
-// newPrivyClient parses the comma-separated authorization keys
-// ("wallet-auth:" + base64 PKCS#8). Unusable keys are skipped with a
-// warning, as in Python; key material is never logged.
+// newPrivyClient parses comma-separated authorization keys with a
+// wallet-auth prefix and a base64 PKCS#8 payload. It warns about skipped
+// keys without logging key material.
 func newPrivyClient(appID, appSecret, baseURL, rawKeys string, hc *http.Client, log *zap.Logger) *privyClient {
 	c := &privyClient{appID: appID, appSecret: appSecret, baseURL: strings.TrimRight(baseURL, "/"), http: hc}
 	for _, raw := range strings.Split(cleanSecret(rawKeys), ",") {
@@ -297,9 +297,8 @@ func (c *privyClient) sendTransaction(ctx context.Context, walletID string, chai
 	return common.BytesToHash(b), nil
 }
 
-// canonicalJSON serializes v per RFC 8785 as the Python canonicalize_json
-// does: sorted keys, no whitespace, minimal string escaping. Numbers keep
-// their literal form.
+// canonicalJSON sorts keys, removes whitespace and minimizes string escaping
+// for Privy signatures. It preserves number literals.
 func canonicalJSON(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -390,8 +389,8 @@ func writeCanonicalString(buf *bytes.Buffer, s string) {
 	buf.WriteByte('"')
 }
 
-// privyPayload is the wallet_data of privy and safe wallets (the Python
-// shapes; safe wallets add the Safe and its deployment).
+// privyPayload stores data for Privy and Safe wallets. Safe wallets also
+// store the Safe address and deployment details.
 type privyPayload struct {
 	PrivyWalletID      string `json:"privy_wallet_id"`
 	PrivyWalletAddress string `json:"privy_wallet_address"`

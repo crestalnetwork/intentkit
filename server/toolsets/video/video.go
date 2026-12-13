@@ -121,8 +121,8 @@ func generate(ctx context.Context, name, model string, in input) (tool.Result, e
 		if err != nil {
 			return tool.Result{}, err
 		}
-		// Pages and other text are never images. Unrecognized binary types
-		// (HEIC, AVIF, ...) are labeled PNG, as the Python port did.
+		// Reject text responses such as error pages. Unknown binary image
+		// types use PNG as a fallback label.
 		if strings.HasPrefix(mime, "text/") {
 			return tool.Result{}, media.NotImageError(in.Image, mime)
 		}

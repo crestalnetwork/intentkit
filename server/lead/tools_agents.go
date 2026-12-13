@@ -14,10 +14,9 @@ import (
 	"github.com/crestalnetwork/intentkit/server/tool"
 )
 
-// Agent tool inputs: pointer fields are optional, nil means "not provided"
-// (an explicit null cannot clear a field, as in the Python tools). The
-// schema generator does not follow embedded structs, so the shared fields
-// are repeated.
+// Agent tool inputs use pointers for optional fields. An omitted field or
+// explicit null leaves the value unchanged. The schema generator skips
+// embedded structs, so each input declares its shared fields.
 
 type createAgentInput struct {
 	Name            string    `json:"name" description:"Display name of the agent"`
@@ -142,7 +141,8 @@ func (l *Lead) agentManagerTools(t *leadTools) {
 		Description: "Create a new agent for the team. The agent takes effect immediately. " +
 			"Auto-sets team_id and owner from context, visibility defaults to TEAM.",
 	}, func(ctx context.Context, s *tool.Scope, teamID string, in createAgentInput) (tool.Result, error) {
-		// The Python tool's tighter limits; agents.Validate checks the rest.
+		// Enforce the tool-specific limits before agents.Validate checks the
+		// other fields.
 		if n := len([]rune(in.Slug)); n < 3 || n > 20 {
 			return tool.Result{}, errors.New("validation error: slug must be 3 to 20 characters")
 		}

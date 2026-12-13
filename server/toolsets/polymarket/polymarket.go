@@ -95,7 +95,7 @@ func request(ctx context.Context, req tool.Request, out any) error {
 	return nil
 }
 
-// apiError is a non-2xx response, worded like the Python tools.
+// apiError describes a non-2xx response from the Polymarket API.
 type apiError struct{ *tool.HTTPError }
 
 func (e apiError) Error() string {

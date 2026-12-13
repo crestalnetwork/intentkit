@@ -239,9 +239,8 @@ func normalizeNetwork(network string) string {
 	return network
 }
 
-// timeoutTransport bounds each round trip (not the whole paid exchange,
-// which also signs and may prefund) by a timeout, like the per-operation
-// timeouts of the Python client.
+// timeoutTransport gives each round trip its own timeout. A paid exchange
+// may include several requests, signing and prefunding.
 type timeoutTransport struct {
 	base    http.RoundTripper
 	timeout time.Duration
@@ -286,8 +285,8 @@ func (p *payment) paymentError(err error) error {
 	return fmt.Errorf("x402 request to %s failed: %w", p.args.URL, unwrapURL(err))
 }
 
-// prefundMessage renders a Safe prefund failure. A relayer out of gas is
-// logged at error level for the operators (Python sent a Slack alert).
+// prefundMessage describes a Safe prefunding failure. An out-of-gas relayer
+// also triggers an error log for operators.
 func (p *payment) prefundMessage(err error) error {
 	msg := strings.ToLower(err.Error())
 	switch {

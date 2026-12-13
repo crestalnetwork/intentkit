@@ -57,9 +57,8 @@ type Ledger struct {
 	platforms sync.Map
 }
 
-// NewLedger returns a ledger over db. With payment disabled an expense
-// posted to the ledger is recorded fully discounted (zero total), as in the
-// Python service; Billing skips the ledger altogether in that case.
+// NewLedger returns a ledger over db. With payments disabled, a direct
+// expense records a full discount. Billing skips the ledger in that case.
 func NewLedger(db *gorm.DB, settings *models.Settings, paymentEnabled bool) *Ledger {
 	if settings == nil {
 		settings = models.NewSettings(db)
@@ -67,15 +66,14 @@ func NewLedger(db *gorm.DB, settings *models.Settings, paymentEnabled bool) *Led
 	return &Ledger{db: db, settings: settings, paymentEnabled: paymentEnabled}
 }
 
-// q4 rounds to 4 decimal places, half away from zero (Python ROUND_HALF_UP).
+// q4 rounds to four decimal places with ties away from zero.
 func q4(d decimal.Decimal) decimal.Decimal { return d.Round(4) }
 
 // percent returns d*p/100 rounded to 4 places.
 func percent(d, p decimal.Decimal) decimal.Decimal { return q4(d.Mul(p).Shift(-2)) }
 
-// share returns a*b/c rounded to 4 places from the exact quotient. Python
-// rounds a 28-digit quotient instead; the two differ only when digits 5 to
-// 28 sit on a rounding tie, which 4-place amounts do not produce.
+// share rounds the exact quotient a*b/c to four places, avoiding
+// intermediate rounding during allocation.
 func share(a, b, c decimal.Decimal) decimal.Decimal { return a.Mul(b).DivRound(c, 4) }
 
 // sp returns s as a nullable column value ("" is NULL).
@@ -185,9 +183,8 @@ func (p *posting) touch(a *models.CreditAccount) {
 	a.UpdatedAt = p.now
 }
 
-// income credits the positive amounts of s to a. Like Python's
-// income_in_session, non-positive amounts (rounding residue) are skipped
-// and income_at is set regardless.
+// income credits the positive amounts of s to a. It skips nonpositive
+// rounding residues and always sets income_at.
 func (p *posting) income(a *models.CreditAccount, s split) {
 	c := p.changeOf(a)
 	c.income = true
@@ -207,8 +204,8 @@ func (p *posting) income(a *models.CreditAccount, s split) {
 	p.touch(a)
 }
 
-// expense debits amount of credit type t from a without a balance check
-// (Python's deduction_in_session).
+// expense debits amount of credit type t from a without checking the
+// balance.
 func (p *posting) expense(a *models.CreditAccount, t models.CreditType, amount decimal.Decimal) {
 	c := p.changeOf(a)
 	c.expense = true
@@ -222,10 +219,9 @@ func (p *posting) expense(a *models.CreditAccount, t models.CreditType, amount d
 	p.touch(a)
 }
 
-// spend debits a positive amount from a in credit type order free →
-// reward → permanent (Python's expense_in_session) and returns the amount
-// taken per type. Permanent credits absorb any shortfall and may go
-// negative: a run in progress is never interrupted.
+// spend debits free credits first, then rewards, then permanent credits. It
+// returns the amount taken per type. Permanent credits can go negative to
+// cover a shortfall without interrupting a run.
 func (p *posting) spend(a *models.CreditAccount, amount decimal.Decimal) split {
 	var s split
 	left := amount
@@ -246,9 +242,8 @@ func (p *posting) spend(a *models.CreditAccount, amount decimal.Decimal) split {
 	return s
 }
 
-// newEvent starts the posting's event with the column defaults of the
-// Python model: numeric columns declared default=0 start at zero, the
-// others are NULL.
+// newEvent initializes numeric columns with a declared default to zero and
+// leaves the rest NULL.
 func (p *posting) newEvent(acct *models.CreditAccount, t models.EventType, up models.UpstreamType, upstreamTxID string, dir models.Direction) *models.CreditEvent {
 	p.event = &models.CreditEvent{
 		ID:                  p.eventID,
@@ -346,8 +341,8 @@ func (p *posting) write(tx *gorm.DB) error {
 	return nil
 }
 
-// updateSQL renders the balance update of the changed accounts, joined to
-// the lock CTE. Deltas are relative, like Python's updates.
+// updateSQL applies relative balance changes to the accounts locked by the
+// CTE.
 func (p *posting) updateSQL() (string, []any) {
 	var values strings.Builder
 	args := []any{p.eventID, p.now}
@@ -458,8 +453,8 @@ func loadAccounts(tx *gorm.DB, subject owner, others []owner) (accounts, []owner
 	for i := range rows {
 		r := &rows[i]
 		k := owner{r.OwnerType, r.OwnerID}
-		// Legacy rows may hold duplicate accounts per owner (the Python
-		// get-or-create is racy); the oldest one is the owner's account.
+		// When an owner has duplicate historical accounts, use the oldest
+		// one.
 		if cur, ok := accts[k]; !ok || r.CreatedAt.Before(cur.CreatedAt) {
 			accts[k] = r
 		}
@@ -659,8 +654,7 @@ const (
 	baseTool
 )
 
-// expenseSpec is what distinguishes the expense kinds. The flags replicate
-// what the Python service stores per kind.
+// expenseSpec controls the fields recorded for each kind of expense.
 type expenseSpec struct {
 	event   models.EventType
 	account string                 // platform account receiving the base
@@ -731,14 +725,9 @@ func allocate(fee, total decimal.Decimal, paid split) split {
 	return s
 }
 
-// Expense charges a team for one item: it debits the team (free → reward →
-// permanent), credits the base to the kind's platform account, the
-// platform fee to the fee account, and
-// records the event with one transaction per leg. A zero total still
-// records the event.
-//
-// The Python service keeps one copy of this flow per kind on purpose; here
-// the kinds differ only by data (expenseSpecs).
+// Expense charges a team for one item. It debits the team, credits the
+// platform account for this kind and the fee account, and records one
+// transaction per leg. Even a zero total records an event.
 func (l *Ledger) Expense(ctx context.Context, x Expense) (*models.CreditEvent, error) {
 	spec, ok := expenseSpecs[x.Kind]
 	if !ok {

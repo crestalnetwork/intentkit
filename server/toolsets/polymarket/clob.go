@@ -62,10 +62,9 @@ func clobAuthTypedData(signer common.Address, timestamp string) apitypes.TypedDa
 	}
 }
 
-// apiCreds are CLOB API credentials, stored as the Python service stores
-// them (agent tool data "polymarket", key "api_creds:<wallet>") but with
-// the credential fields sealed. They are a cache of what deriveCreds
-// returns: stored ones that do not open are derived again.
+// apiCreds caches the CLOB credentials returned by deriveCreds. Store sealed
+// fields under the existing polymarket key "api_creds:<wallet>". If a record
+// cannot be opened, derive the credentials again.
 type apiCreds struct {
 	APIKey        string `json:"api_key"`
 	APISecret     string `json:"api_secret"`

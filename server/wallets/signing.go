@@ -190,7 +190,7 @@ func suggestFees(ctx context.Context, c Client) (fees, error) {
 	if head.BaseFee != nil {
 		tip, err := c.SuggestGasTipCap(ctx)
 		if err != nil {
-			// The Python client's fallback: 10% of the base fee.
+			// Fall back to 10% of the base fee.
 			tip = new(big.Int).Div(head.BaseFee, big.NewInt(10))
 		}
 		feeCap := new(big.Int).Add(new(big.Int).Mul(head.BaseFee, big.NewInt(2)), tip)

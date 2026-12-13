@@ -66,7 +66,7 @@ type httpArgs struct {
 	Timeout float64               `json:"timeout,omitempty" description:"Timeout in seconds."`
 }
 
-// timeout is the per-request timeout: Python's default 30 seconds, capped.
+// timeout caps the per-request timeout, which defaults to 30 seconds.
 func (a httpArgs) timeout() time.Duration {
 	if a.Timeout <= 0 {
 		return defaultTimeout

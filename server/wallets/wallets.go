@@ -342,9 +342,8 @@ func notInitialized(prefix string, w *models.TeamWallet) error {
 	return xerr.New(http.StatusBadRequest, prefix+"NotInitialized", fmt.Sprintf("Wallet %s has no provider data.", w.ID))
 }
 
-// PromptSection renders the "Team Wallets" system prompt section of a
-// team, or "" when it owns no wallet. The caller decides whether wallet
-// tools are bound in the run (Python lists wallets only then).
+// PromptSection lists team wallets or returns an empty string if there are
+// none. The caller checks whether the run has wallet tools.
 func PromptSection(ctx context.Context, db *gorm.DB, teamID string) (string, error) {
 	rows, err := models.ListTeamWallets(ctx, db, teamID)
 	if err != nil || len(rows) == 0 {

@@ -17,8 +17,8 @@ import (
 	"github.com/crestalnetwork/intentkit/server/textutil"
 )
 
-// The Python service's alert handler limit: at most forwardBurst error logs
-// reach the chat per forwardWindow across replicas sharing Redis.
+// Replicas sharing Redis forward at most forwardBurst errors per
+// forwardWindow in total.
 const (
 	forwardBurst  = 3
 	forwardWindow = time.Minute
@@ -26,13 +26,13 @@ const (
 	forwardStackBytes = 1500
 )
 
-// Forward tees log into a core that sends entries at Error and above to the
-// operators' chat, as the Python service's alert handler did. Entries over
-// the rate limit are dropped before they are formatted, sending runs in the
-// background so logging never blocks, and the next alert that gets through
-// counts what was held back. Without a configured alert service log is
-// returned unchanged. s must log to log itself (never to the returned
-// logger), so a failing send cannot feed back into the chat.
+// Forward sends entries at Error and above to the configured chat in the
+// background. It discards excess entries before formatting and reports the
+// suppressed count on the next alert. Without a chat service it returns log
+// unchanged.
+//
+// Give s the original logger. Logging send failures through the returned
+// logger would trigger more alerts.
 func Forward(ctx context.Context, log *zap.Logger, s *Sender, rdb *redis.Client, env, release string) *zap.Logger {
 	if !s.configured() {
 		return log
@@ -70,7 +70,7 @@ type pendingAlert struct {
 	held int64
 }
 
-// Use the same sorted set and epoch-second scores as the legacy Python service.
+// sharedAlertKey holds the alert window in Redis, scored by epoch seconds.
 const sharedAlertKey = "intentkit:alert:rate_limit:alert"
 
 var admitShared = redis.NewScript(`

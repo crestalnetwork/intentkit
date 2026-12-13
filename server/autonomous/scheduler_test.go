@@ -175,8 +175,8 @@ func TestClaimDueEdgeCases(t *testing.T) {
 	require.NoError(t, err)
 	f.setNextRun(t, local.ID, monday)
 
-	// A Python-era next_run_time on the wrong weekday (APScheduler counted
-	// weekdays from Monday) self-heals.
+	// Correct a stored next_run_time from a scheduler that numbered weekdays
+	// starting on Monday.
 	weekly := f.add(t, TaskInput{Cron: "0 9 * * 1", Prompt: "p"})
 	f.setNextRun(t, weekly.ID, monday.Add(24*time.Hour))
 

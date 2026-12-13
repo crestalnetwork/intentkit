@@ -298,7 +298,8 @@ type PlanConfig struct {
 	YearPriceCents          int
 }
 
-// PlanConfigs mirrors the Python PLAN_CONFIGS.
+// PlanConfigs defines seat limits, quotas, refills and monthly credits for
+// each team plan.
 var PlanConfigs = map[string]PlanConfig{
 	PlanNone: {
 		Name:        "No Plan",

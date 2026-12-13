@@ -16,8 +16,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/rlock"
 )
 
-// Nonce allocation. Keys match the Python service, so both can run against
-// one Redis during a migration.
+// Replicas coordinate nonce allocation through stable Redis keys.
 const (
 	nonceLockWait = 10 * time.Second
 	nonceKeyTTL   = time.Hour

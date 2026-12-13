@@ -226,8 +226,7 @@ func price(data map[string]any) (float64, bool) {
 	return p, err == nil
 }
 
-// setDefault sets m[key] unless the API response already has it, like
-// Python's {key: v, **result}.
+// setDefault supplies a missing key without overriding the API response.
 func setDefault(m map[string]any, key string, v any) {
 	if _, ok := m[key]; !ok {
 		m[key] = v

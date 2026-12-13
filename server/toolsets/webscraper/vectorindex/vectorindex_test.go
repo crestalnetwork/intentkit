@@ -243,7 +243,7 @@ func TestLegacyRowAndClear(t *testing.T) {
 	ctx := dbContext(t)
 	indextest.Fake(t, "k")
 	db := tool.ScopeFrom(ctx).Env.DB
-	// A FAISS row written by the Python tools.
+	// An incompatible FAISS index from an older deployment.
 	require.NoError(t, models.SaveAgentToolData(ctx, db, "agent1", "web_scraper", "vector_store_agent1",
 		map[string]any{"faiss_files": map[string]string{"index.faiss": "AAAA"}, "chunk_size": 1000}))
 	require.NoError(t, models.SaveAgentToolData(ctx, db, "agent1", "web_scraper", "indexed_urls_agent1",

@@ -1,25 +1,15 @@
-// Package cnstock provides China A-share market data: real-time quotes,
-// K-lines, indices, industry and concept boards, capital flow, news,
-// announcements, financial metrics and the trading calendar.
+// Package cnstock provides China A-share quotes, K-lines, indices, boards,
+// capital flow, news, announcements, financial data and the trading
+// calendar.
 //
-// The Python toolset went through the akshare library, which scrapes East
-// Money. East Money's quote hosts (push2, push2his) drop connections from
-// overseas servers after a handful of requests, so quotes, index values and
-// K-lines come from Tencent first (qt.gtimg.cn, web.ifzq.gtimg.cn) with East
-// Money as the fallback. Boards and capital flow exist only on East Money.
-// News and announcements use East Money hosts that stay reachable, and
-// financials come from 10jqka. The trading calendar is the Shenzhen Stock
-// Exchange's month calendar instead of Sina's JS-encrypted file, which
-// needed a JavaScript engine to decode; it is the exchange's own and lists
-// the rest of the current year too.
+// Quotes, index values and K-lines use Tencent first and fall back to East
+// Money. Boards, capital flow, news and announcements use East Money.
+// Financials use 10jqka. The Shenzhen Stock Exchange supplies the calendar.
 //
-// Every call asks only for what it needs: quotes are fetched by code
-// instead of paging through the whole market, boards come pre-sorted from
-// upstream, announcements stop at the first page.
-//
-// These free endpoints rate-limit and ban by IP, so results are shared
-// process-wide for seconds (live quotes) to hours (financials), and every
-// upstream request counts against a toolset-wide limit.
+// Fetch quotes by code, use the upstream sort order for boards and request
+// only the first page of announcements. To stay within IP-based limits,
+// agents share a request budget and cache results in process for seconds
+// (quotes) to hours (financials).
 package cnstock
 
 import (
@@ -73,8 +63,7 @@ func init() {
 	})
 }
 
-// All agents share one upstream budget, as the Python toolset's category
-// limit did.
+// All agents share one upstream request budget.
 const (
 	upstreamLimit  = 60
 	upstreamWindow = time.Minute
@@ -224,8 +213,7 @@ type field struct {
 	val any
 }
 
-// record is one table row whose columns keep their order in JSON, like the
-// pandas records the Python tools returned.
+// record preserves column order when encoding a row as JSON.
 type record []field
 
 // MarshalJSON renders the record as an object in column order, without

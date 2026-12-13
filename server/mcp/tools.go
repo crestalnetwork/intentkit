@@ -216,10 +216,8 @@ func (n normalizer) resolve(ref string) map[string]any {
 	return nil
 }
 
-// collapseNullable rewrites the nullable forms pydantic and friends emit
-// ({"anyOf": [X, {"type": "null"}]}, {"type": ["X", "null"]}) to X, which
-// every provider understands; the argument stays optional unless
-// required.
+// collapseNullable normalizes an anyOf or type array containing one concrete
+// type and null. The argument stays optional unless required.
 func collapseNullable(m map[string]any) {
 	if types, ok := m["type"].([]any); ok {
 		var kept []any

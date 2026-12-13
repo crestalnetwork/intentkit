@@ -31,7 +31,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/models"
 )
 
-func TestCanonicalJSONMatchesPython(t *testing.T) {
+func TestCanonicalJSONReferenceEncoding(t *testing.T) {
 	v := loadVectors(t)
 	dec := json.NewDecoder(bytes.NewReader(v.CanonicalInput))
 	dec.UseNumber()
@@ -42,7 +42,7 @@ func TestCanonicalJSONMatchesPython(t *testing.T) {
 	assert.Equal(t, v.Canonical, string(out))
 }
 
-func TestTypedDataHashMatchesPython(t *testing.T) {
+func TestTypedDataHashReferenceVector(t *testing.T) {
 	v := loadVectors(t)
 	var td apitypes.TypedData
 	require.NoError(t, json.Unmarshal(v.TypedData, &td))
@@ -59,7 +59,7 @@ func TestTypedDataHashMatchesPython(t *testing.T) {
 	assert.False(t, ok, "the caller's types are not modified")
 }
 
-func TestCDPUnsignedTxMatchesPythonSDK(t *testing.T) {
+func TestCDPUnsignedTxReferenceEncoding(t *testing.T) {
 	raw, err := unsignedCDPTx(8453, TxRequest{To: vecUSDC, Value: big.NewInt(12345), Data: common.FromHex("0xa9059cbb")})
 	require.NoError(t, err)
 	assert.Equal(t, loadVectors(t).CDPUnsignedTx, hexutil.Encode(raw))

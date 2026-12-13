@@ -19,7 +19,7 @@ import (
 //go:embed moralis.png
 var icon []byte
 
-// Defaults of the Python tools.
+// Defaults for token requests.
 const (
 	defaultChain = "eth"
 	defaultLimit = 100

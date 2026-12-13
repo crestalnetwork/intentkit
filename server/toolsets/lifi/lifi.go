@@ -164,8 +164,8 @@ type quoteRequest struct {
 	slippage float64
 }
 
-// request validates the input like the Python tool (slippage, chains, then
-// amount) and normalizes the amount to base units.
+// request validates slippage, chains and amount in that order, then converts
+// the amount to base units.
 func (in quoteInput) request() (quoteRequest, error) {
 	slippage := defaultSlippage
 	if in.Slippage != nil {
@@ -304,7 +304,7 @@ type token struct {
 	Decimals flex   `json:"decimals"`
 }
 
-// decimals defaults to 18 like the Python formatter.
+// decimals defaults to 18 when token precision is missing.
 func (t token) decimals() int32 {
 	if d, err := strconv.ParseInt(string(t.Decimals), 10, 32); err == nil {
 		return int32(d)

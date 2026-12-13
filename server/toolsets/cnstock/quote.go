@@ -16,8 +16,8 @@ const maxQuoteSymbols = 50
 // quoteTTL shares live quotes briefly to absorb retry storms.
 const quoteTTL = 10 * time.Second
 
-// quoteColumns are the spot-table columns the Python tool kept, in order,
-// with their East Money fields.
+// quoteColumns maps spot-table columns in display order to East Money
+// fields.
 var quoteColumns = append(slices.Clone(spotColumns),
 	column{"换手率", "f8", 38, asNumber},
 	column{"市盈率-动态", "f9", 52, asNumber},

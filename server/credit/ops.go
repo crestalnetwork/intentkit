@@ -269,7 +269,8 @@ func (l *Ledger) IssueDuePlanCredits(ctx context.Context) (int, error) {
 		case err != nil && team.ID == "":
 			return issued, errors.Join(append(errs, err)...)
 		case err != nil:
-			// Python retried the same team forever; skip it for this run.
+			// Skip the failed team for the rest of this run to avoid an
+			// endless retry.
 			failed = append(failed, team.ID)
 			errs = append(errs, fmt.Errorf("issue plan credits to team %s: %w", team.ID, err))
 		case team.ID == "":
@@ -280,9 +281,9 @@ func (l *Ledger) IssueDuePlanCredits(ctx context.Context) (int, error) {
 	}
 }
 
-// addMonth returns the same day and time one month later, in UTC. When the
-// day does not exist in the next month (Jan 31), it returns midnight of the
-// first day of the month after (Mar 1), like Python's add_month.
+// addMonth returns the same day and time one month later in UTC. A missing
+// day rolls forward to midnight on the first of the following month. January
+// 31 advances to March 1.
 func addMonth(t time.Time) time.Time {
 	t = t.UTC()
 	next := t.AddDate(0, 1, 0)

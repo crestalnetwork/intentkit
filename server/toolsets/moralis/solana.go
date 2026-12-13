@@ -80,16 +80,15 @@ func fetchSolana(ctx context.Context, network, address string) (solWallet, error
 		return solWallet{}, err
 	}
 	w = solWallet{NativeBalance: &b}
-	// Token failures leave the list empty, like the Python tool.
+	// A failed token query leaves the token list empty.
 	if tokErr == nil {
 		w.Tokens = tokens
 	}
 	return w, nil
 }
 
-// usdPrices prices the wallet's SOL (when it has a native balance) and its
-// non-empty tokens in one batch call. Mints without a price are left out;
-// a failed call prices nothing, as failed lookups did in the Python tool.
+// usdPrices batches SOL and token price lookups for nonzero balances. It
+// omits unpriced mints and returns no prices if the batch fails.
 func usdPrices(ctx context.Context, network string, w solWallet) map[string]float64 {
 	mints := make([]string, 0, min(len(w.Tokens)+1, maxPriced))
 	seen := map[string]bool{}

@@ -157,8 +157,8 @@ func TestMissingKey(t *testing.T) {
 	assert.Contains(t, text, "OpenSea API key is not configured")
 }
 
-// Golden vectors made with eth_account 0.14 (the Python tools' signer) for
-// the web3 docs test key vectorKey, whose address is vectorAddr.
+// Reference vectors generated with eth_account 0.14 using the web3
+// documentation key vectorKey and its address vectorAddr.
 const (
 	vectorKey     = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
 	vectorAddr    = "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
@@ -180,7 +180,7 @@ func signVector(t *testing.T, td apitypes.TypedData) (common.Hash, string) {
 	return h, hexutil.Encode(sig)
 }
 
-func TestListingSignatureMatchesPython(t *testing.T) {
+func TestListingSignatureReferenceVector(t *testing.T) {
 	salt, _ := new(big.Int).SetString("3D2C6F1B5E8A9C0D7F4E2B1A0C9D8E7F6A5B4C3D2E1F0A9B8C7D6E5F4A3B2C1D", 16)
 	order := newListing(common.HexToAddress(vectorAddr), listingArgs{nft: common.HexToAddress("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D"),
 		tokenID: big.NewInt(1234), price: big.NewInt(500000000000000000), hours: 168}, big.NewInt(7), salt, time.Unix(1700000000, 0))

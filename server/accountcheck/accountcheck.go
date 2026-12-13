@@ -92,7 +92,7 @@ func send(ctx context.Context, alerts *alert.Sender, kind string, results []Resu
 	return nil
 }
 
-// summary renders the results in the Python service's alert layout.
+// summary formats the account check results for an operator alert.
 func summary(kind string, results []Result) (string, []alert.Attachment) {
 	issues := 0
 	fields := make([]alert.Field, len(results))

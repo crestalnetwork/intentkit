@@ -32,7 +32,7 @@ type PaymentSettings struct {
 	AgentWhitelist        []string        `json:"agent_whitelist"`
 }
 
-// DefaultPaymentSettings mirrors the Python defaults.
+// DefaultPaymentSettings supplies fallback values for payment settings.
 func DefaultPaymentSettings() PaymentSettings {
 	return PaymentSettings{
 		CreditPerUSDC:         decimal.NewFromInt(1000),

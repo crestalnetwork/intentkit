@@ -16,8 +16,8 @@ import (
 	"github.com/crestalnetwork/intentkit/server/models"
 )
 
-// nativePayload is the wallet_data of a native wallet. The key is hex
-// without 0x, as the Python service writes it; both forms are read.
+// nativePayload stores a native wallet key as hex without a 0x prefix. Reads
+// accept both forms.
 type nativePayload struct {
 	Address    string `json:"address"`
 	PrivateKey string `json:"private_key"`

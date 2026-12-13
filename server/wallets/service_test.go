@@ -86,7 +86,7 @@ func TestServiceCreate(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, n.Address(), p.Address)
-	assert.Len(t, p.PrivateKey, 64, "hex without 0x, as Python writes it")
+	assert.Len(t, p.PrivateKey, 64, "stored as hex without the 0x prefix")
 	key, err := parsePrivateKey(p.PrivateKey)
 	require.NoError(t, err)
 	assert.Equal(t, p.Address, crypto.PubkeyToAddress(key.PublicKey).Hex())

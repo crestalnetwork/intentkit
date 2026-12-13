@@ -1,15 +1,23 @@
 baseURL: "https://intentcat.com/docs/"
 title: "IntentKit"
-languageCode: "en-us"
+locale: "en-US"
 defaultContentLanguageInSubdir: false
 
 module:
   imports:
     - path: github.com/imfing/hextra
+    # Match the theme's FlexSearch 0.8.143 bundle without a CDN fetch.
+    - path: github.com/nextapps-de/flexsearch
+      ignoreConfig: true
+      mounts:
+        - source: dist/flexsearch.bundle.min.js
+          target: assets/vendor/flexsearch.bundle.min.js
+        - source: LICENSE
+          target: static/licenses/flexsearch.txt
 
 languages:
   en:
-    languageName: "English"
+    label: "English"
     contentDir: "content/en"
     title: "IntentKit"
     author:
@@ -33,6 +41,9 @@ author:
   email: "hello@crestal.network"
 
 params:
+  search:
+    flexsearch:
+      js: vendor/flexsearch.bundle.min.js
   theme:
     default: light
   navbar:

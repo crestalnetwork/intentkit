@@ -153,7 +153,7 @@ func (p *Protocol) Swap(ctx context.Context, w wallets.Wallet, r SwapRequest) (s
 		"**Swap Executed**",
 		fmt.Sprintf("Sent: %s (token: %s)", r.Amount, r.TokenIn),
 		fmt.Sprintf("Expected: ~%s (token: %s)", fixed(s.best.out, s.decOut, 8), r.TokenOut),
-		fmt.Sprintf("Minimum: %s (slippage: %s%%)", fixed(minOut, s.decOut, 8), pyFloat(r.Slippage)),
+		fmt.Sprintf("Minimum: %s (slippage: %s%%)", fixed(minOut, s.decOut, 8), decimalPercent(r.Slippage)),
 		"Tx: " + w.Network().TxURL(h),
 	}, "\n"), nil
 }

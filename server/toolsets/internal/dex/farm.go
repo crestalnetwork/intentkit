@@ -13,14 +13,13 @@ import (
 	"github.com/crestalnetwork/intentkit/server/wallets"
 )
 
-// stakedList is the tool data listing the positions a wallet staked
-// through a toolset, in the Python tools' layout so their data stays
-// readable. Farm contracts are not enumerable by owner, so this list is how
-// listings find staked positions; entries are always re-checked on chain.
+// stakedList records positions staked through a toolset for one wallet. Farm
+// contracts cannot enumerate positions by owner. Use this list to find
+// candidates and verify each one on chain.
 type stakedList struct {
 	TokenIDs []int64 `json:"token_ids"`
-	// Holders maps token ids to the contract holding them (the Python
-	// Aerodrome tools named it after gauges).
+	// Holders maps token IDs to holding contracts. Keep the stored field
+	// name for existing Aerodrome positions.
 	Holders map[string]string `json:"gauges,omitempty"`
 }
 

@@ -1,7 +1,5 @@
-// Package alert sends operational alerts to the operators' chat: Telegram
-// when configured, else Slack, else only the log, the order of the Python
-// service. Messages use Slack's attachment layout; Telegram receives them
-// rendered as HTML.
+// Package alert selects Telegram when configured, otherwise Slack or local
+// logging. It renders Slack attachments as HTML for Telegram.
 package alert
 
 import (

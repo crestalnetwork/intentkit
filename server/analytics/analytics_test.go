@@ -177,10 +177,10 @@ func TestUpdateActionCosts(t *testing.T) {
 
 	q := f.quota(t, busy)
 	require.NotNil(t, q, "a quota row is created for an agent without one")
-	// avg = 35.0007 / 10; low = 1.00005, medium = 18.0003 / 6 = 3.00005 and
-	// high = 7.50015 round to even, like Python's quantize.
+	// The average is 35.0007 / 10. The low, medium and high estimates of
+	// 1.00005, 3.00005 and 7.50015 all test ties to even.
 	assert.Equal(t, []string{"3.5001", "1.0000", "9.0001", "1.0000", "3.0000", "7.5002"}, q.costs())
-	assert.Equal(t, f.pythonActionCosts(t, busy), q.costs(), "the Python service's queries agree")
+	assert.Equal(t, f.perAgentActionCosts(t, busy), q.costs(), "batch totals agree with the per-agent calculation")
 
 	assert.Nil(t, f.quota(t, "selfish"), "below the threshold no estimates are stored")
 	require.NotNil(t, f.quota(t, ownerless))
@@ -210,9 +210,10 @@ func fixed(ds ...decimal.Decimal) []string {
 	return out
 }
 
-// pythonActionCosts runs the Python service's per-agent queries and
-// quantizes like it (ties to even): avg, min, max, low, medium, high.
-func (f *fixture) pythonActionCosts(t *testing.T, agent string) []string {
+// perAgentActionCosts uses independent queries for one agent to check the
+// batch result. It rounds the average, min, max and three cost bands to
+// even.
+func (f *fixture) perAgentActionCosts(t *testing.T, agent string) []string {
 	t.Helper()
 	const actionSums = `SELECT start_message_id, SUM(total_amount) AS action_cost%s
 		FROM credit_events

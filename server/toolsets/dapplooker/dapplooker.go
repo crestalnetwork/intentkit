@@ -192,8 +192,7 @@ func putIf(b *strings.Builder, m map[string]any, format, key string) {
 	}
 }
 
-// format renders the token list as Markdown, section by section like the
-// Python tool.
+// format renders the token list as Markdown sections.
 func format(tokens []any) string {
 	var b strings.Builder
 	b.WriteString("# AI Agent Token Market Data\n\n")

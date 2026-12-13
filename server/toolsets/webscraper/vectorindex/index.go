@@ -1,15 +1,12 @@
-// Package vectorindex is the per-agent semantic index shared by the
-// web_scraper and firecrawl toolsets.
+// Package vectorindex provides the per-agent index shared by web_scraper and
+// firecrawl.
 //
-// The Python tools kept a FAISS index in agent tool data. Here the index is
-// a plain list of text chunks with their OpenAI embeddings, stored as one
-// agent tool data row and searched by cosine similarity in memory. The row
-// is bounded by the agent's tool storage cap (models.MaxAgentToolDataBytes),
-// so a search scans at most a few thousand chunks.
+// One agent tool data row holds text chunks and their OpenAI embeddings.
+// Search computes cosine similarity in memory. The storage limit
+// (models.MaxAgentToolDataBytes) bounds the scan.
 //
-// Both toolsets write the same row, under the key the Python tools used; a
-// legacy FAISS row there cannot be read and is treated as an empty index
-// that the next write replaces.
+// An incompatible FAISS row at the same key reads as an empty index. The
+// next write replaces it.
 package vectorindex
 
 import (
@@ -29,8 +26,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/tool"
 )
 
-// namespace is the agent tool data namespace of the index. The Python
-// firecrawl tools wrote into web_scraper's store, so the index is shared.
+// namespace keeps both toolsets in the same per-agent store.
 const namespace = "web_scraper"
 
 // storeVersion marks rows written by this package (FAISS rows have none).
@@ -38,8 +34,8 @@ const storeVersion = 1
 
 func storeKey(agentID string) string { return "vector_store_" + agentID }
 
-// metadataKey is the per-URL bookkeeping row of the Python tools. Nothing
-// read it: it is dropped on the next write and by Clear.
+// metadataKey names obsolete per-URL metadata. Clear and the next write
+// remove it.
 func metadataKey(agentID string) string { return "indexed_urls_" + agentID }
 
 // ErrFull reports content that does not fit the agent's tool storage.

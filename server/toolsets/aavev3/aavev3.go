@@ -99,8 +99,7 @@ var dataProviderABI = wallets.MustABI(`[
 {"type":"function","name":"getReserveConfigurationData","stateMutability":"view","inputs":[{"name":"asset","type":"address"}],"outputs":[{"name":"decimals","type":"uint256"},{"name":"ltv","type":"uint256"},{"name":"liquidationThreshold","type":"uint256"},{"name":"liquidationBonus","type":"uint256"},{"name":"reserveFactor","type":"uint256"},{"name":"usageAsCollateralEnabled","type":"bool"},{"name":"borrowingEnabled","type":"bool"},{"name":"stableBorrowRateEnabled","type":"bool"},{"name":"isActive","type":"bool"},{"name":"isFrozen","type":"bool"}]}
 ]`)
 
-// fixed renders raw / 10^scale with places decimals, rounding half to even
-// like Python's Decimal formatting.
+// fixed renders raw / 10^scale to the requested precision with ties to even.
 func fixed(raw *big.Int, scale, places int32) string {
 	return decimal.NewFromBigInt(raw, -scale).StringFixedBank(places)
 }

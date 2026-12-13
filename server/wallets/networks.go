@@ -178,8 +178,8 @@ var explorers = map[int64]string{
 	11155420: "https://sepolia-optimism.etherscan.io",
 }
 
-// ExplorerTxURL returns the explorer page of a transaction on any known
-// chain, falling back to Etherscan like the Python tools.
+// ExplorerTxURL returns the transaction page for a chain, defaulting to
+// Etherscan.
 func ExplorerTxURL(chainID int64, txHash string) string {
 	if n, ok := NetworkByChainID(chainID); ok {
 		return n.Explorer + "/tx/" + txHash
@@ -375,11 +375,10 @@ const (
 	maxRPCResponse    = 64 << 20
 )
 
-// rpcTransport sends JSON-RPC requests to target (when set), bounds each
-// with a timeout and retries transient failures (connection errors, 429
-// and gateway errors), as the Python client did. Broadcasts are only
-// retried when the node surely did not process them (429), so a slow node
-// never sees one transaction twice.
+// rpcTransport routes requests to target when set and applies per-request
+// timeouts. It retries transient connection failures, rate limits and
+// gateway errors. For broadcasts, only retry a 429 to avoid sending a
+// transaction twice after an ambiguous timeout.
 type rpcTransport struct {
 	base   http.RoundTripper
 	target *url.URL

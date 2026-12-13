@@ -126,9 +126,8 @@ func fetchBoards(ctx context.Context, filter string) (boardResult, error) {
 	}, nil
 }
 
-// rankBoards orders boards by % change (dir 1: highest first, -1: lowest
-// first; a missing change counts as zero, as in Python) and prefixes each
-// with its rank.
+// rankBoards ranks boards by percentage change. Direction 1 puts the highest
+// change first and -1 the lowest. A missing change counts as zero.
 func rankBoards(rows []map[string]json.RawMessage, dir int, rank func(int) int) []record {
 	type board struct {
 		pct float64

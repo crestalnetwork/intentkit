@@ -101,8 +101,8 @@ func TestFarmLifecycle(t *testing.T) {
 	key := dex.StakedKey(f.chain.Addr)
 	pm := dextest.ABI("MockPositionManager")
 
-	// The 0.25% tier spaces ticks by 50: the full range must stay inside
-	// MIN_TICK (the Python port floored it to -887300 and every mint reverted).
+	// The 0.25% tier spaces ticks by 50. Flooring to -887300 crosses
+	// MIN_TICK and causes the mint to revert.
 	text := f.add(t, w, st)
 	assert.Contains(t, text, "Position ID: 1\nPool: "+f.sym0+"/"+f.sym1+" (0.25%)\n")
 	assert.Contains(t, text, "Range: Full range [-887250, 887250]\nFarming: Staked in MasterChef V3 farm\nTx: ")
@@ -144,8 +144,7 @@ func TestFarmLifecycle(t *testing.T) {
 	assert.Contains(t, text, "**Position #2**")
 }
 
-// TestUnrecordedStake finds positions staked without a record, as the
-// Python tools left them (their other tools never read the list).
+// TestUnrecordedStake finds positions that have no local staking record.
 func TestUnrecordedStake(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t, nil)
@@ -167,7 +166,7 @@ func TestTools(t *testing.T) {
 	require.NoError(t, models.CreateTeamWallet(context.Background(), env.DB, f.chain.Row()))
 	addr := f.chain.Addr.Hex()
 
-	// Lists written by the Python tools are picked up.
+	// Load position lists from the original storage key.
 	require.NoError(t, models.SaveAgentToolData(context.Background(), env.DB, "agent1", protocol.StakedTool,
 		dex.StakedKey(f.chain.Addr), map[string]any{"token_ids": []int{9}}))
 

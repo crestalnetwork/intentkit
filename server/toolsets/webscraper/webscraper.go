@@ -263,8 +263,8 @@ func (r indexResult) failures() string {
 	return out
 }
 
-// report formats an indexing result like the Python tools. requested is
-// the number of URLs asked for (0 for a document).
+// report formats the indexing result. requested counts URLs and is zero for
+// a pasted document.
 func (r indexResult) report(op string, requested, size, overlap int) string {
 	var parts []string
 	if requested > 0 {

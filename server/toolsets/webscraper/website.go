@@ -116,12 +116,9 @@ var websiteIndexer = tool.New(tool.Spec{
 	return tool.Text(b.String()), nil
 })
 
-// discover finds the site's sitemaps (from robots.txt, else the common
-// locations), follows sitemap indexes, and returns the sitemaps that listed
-// URLs and up to limit page URLs passing the filters, in sitemap order.
-//
-// The Python tool asked an LLM to pull URLs out of the sitemap XML; parsing
-// it directly is exact, free, and also follows sitemap indexes.
+// discover uses robots.txt or common sitemap locations, then follows sitemap
+// indexes directly. It returns the sitemaps that listed URLs and up to limit
+// matching page URLs in sitemap order.
 func discover(ctx context.Context, client *http.Client, base *url.URL, include, exclude []string, limit int) (sitemaps, pages []string) {
 	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()

@@ -65,8 +65,8 @@ var protocol = &dex.Protocol{
 	Unsupported: dex.NotSupported("PancakeSwap",
 		"bnb-mainnet", "ethereum-mainnet", "base-mainnet", "arbitrum-mainnet", "linea-mainnet"),
 	Farm: masterChef{},
-	// The Python add_liquidity tool kept staked position lists under its own
-	// name (its other tools never found them), so existing lists live there.
+	// Keep position lists under add_liquidity so all tools can find existing
+	// stakes.
 	StakedTool: "pancakeswap_add_liquidity",
 }
 

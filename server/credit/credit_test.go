@@ -85,10 +85,9 @@ func (f *fixture) account(t *testing.T, typ models.OwnerType, id string) *models
 	return a
 }
 
-// requireBalanced checks the double-entry invariants: every event's debit
-// legs equal its credit legs, and all balances together sum to zero (true
-// unless a fee allocation leaves a negative base part, which is not
-// credited, as in Python).
+// requireBalanced checks that debits and credits match for each event and
+// all balances sum to zero. It assumes fee allocation leaves a nonnegative
+// base amount because negative income is skipped.
 func (f *fixture) requireBalanced(t *testing.T) {
 	t.Helper()
 	var unbalanced int64
@@ -138,8 +137,8 @@ func TestAddMonth(t *testing.T) {
 	assert.Equal(t, utc("2026-03-01T00:00:00Z"), addMonth(time.Date(2026, 2, 1, 7, 0, 0, 0, cst)))
 }
 
-// TestExpenseSplitParity checks a charge spanning all three credit types
-// against values computed with the Python implementation.
+// TestExpenseSplitParity checks fixed expected amounts for a charge spanning
+// all three credit types.
 func TestExpenseSplitParity(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, true)
@@ -291,8 +290,8 @@ func TestHourlyBudget(t *testing.T) {
 	payer := "budget-" + models.NewID()
 	t.Cleanup(func() { rdb.Del(context.Background(), budgetKey(payer, time.Now())) })
 
-	// Payment disabled: the budget still applies (as in Python) when the
-	// engine names a payer.
+	// When the engine names a payer, the budget still applies with payments
+	// disabled.
 	f := newFixture(t, false, func(c *config.Config, env *tool.Env) {
 		c.HourlyBudget = "30"
 		env.Redis = rdb

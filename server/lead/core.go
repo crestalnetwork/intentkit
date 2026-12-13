@@ -36,10 +36,9 @@ type ChannelInput struct {
 	SystemTrigger string `json:"system_trigger"`
 }
 
-// ResolveChannelMessage maps a channel user to a platform user and builds
-// the lead's input message. An unknown channel user is bound to the team
-// owner (the single-member team assumption the Python service made).
-// Membership is checked when the run is prepared (Lead.LeadRequest).
+// ResolveChannelMessage maps a channel sender to a platform user and builds
+// the lead's input message. Unknown senders default to the team owner when
+// one exists. LeadRequest checks membership before running the lead.
 func ResolveChannelMessage(ctx context.Context, db *gorm.DB, log *zap.Logger, in ChannelInput) (string, models.ChatMessage, error) {
 	if _, ok := channelSpecs[in.ChannelType]; !ok {
 		return "", models.ChatMessage{}, xerr.New(http.StatusBadRequest, "BadRequest", "Unsupported channel type: "+in.ChannelType)

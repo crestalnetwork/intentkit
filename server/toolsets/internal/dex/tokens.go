@@ -76,8 +76,8 @@ func (r reader) tokens(ctx context.Context, strict bool, addrs ...common.Address
 	return out, err
 }
 
-// parseAmount converts a human-readable amount to base units; digits
-// beyond the token's decimals are dropped, as the Python tools did.
+// parseAmount converts a display amount to base units and drops digits
+// beyond the token precision.
 func parseAmount(amount string, decimals uint8) (*big.Int, error) {
 	d, err := decimal.NewFromString(strings.TrimSpace(amount))
 	if err != nil {
@@ -96,7 +96,7 @@ func parseAmount(amount string, decimals uint8) (*big.Int, error) {
 // checkSlippage validates a slippage tolerance in percent.
 func checkSlippage(pct float64) error {
 	if pct < 0 || pct > 100 {
-		return fmt.Errorf("slippage must be between 0 and 100, got %s", pyFloat(pct))
+		return fmt.Errorf("slippage must be between 0 and 100, got %s", decimalPercent(pct))
 	}
 	return nil
 }
@@ -107,8 +107,7 @@ func minAmount(v *big.Int, pct float64) *big.Int {
 	return decimal.NewFromBigInt(v, 0).Mul(keep).Shift(-2).Truncate(0).BigInt()
 }
 
-// fixed renders base units with a fixed number of places, rounding half to
-// even like Python's Decimal formatting.
+// fixed renders base units to the requested precision with ties to even.
 func fixed(v *big.Int, decimals uint8, places int32) string {
 	return decimal.NewFromBigInt(v, -int32(decimals)).StringFixedBank(places)
 }
@@ -118,9 +117,9 @@ func feePct(fee int64) string {
 	return decimal.New(fee, -4).String()
 }
 
-// pyFloat renders a float like Python's str() for ordinary values
-// ("0.5", "100.0").
-func pyFloat(f float64) string {
+// decimalPercent keeps at least one fractional digit, including for whole
+// percentages such as 100.0.
+func decimalPercent(f float64) string {
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {
 		s += ".0"

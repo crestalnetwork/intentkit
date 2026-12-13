@@ -52,15 +52,15 @@ func TestAmounts(t *testing.T) {
 	assert.Error(t, checkSlippage(100.5))
 	assert.NoError(t, checkSlippage(0))
 
-	assert.Equal(t, "0.12", fixed(big.NewInt(125), 3, 2), "half to even, like Python")
+	assert.Equal(t, "0.12", fixed(big.NewInt(125), 3, 2), "halfway values round to even")
 	assert.Equal(t, "0.14", fixed(big.NewInt(135), 3, 2))
 	assert.Equal(t, "1.50000000", fixed(big.NewInt(15e17), 18, 8))
 	for fee, want := range map[int64]string{100: "0.01", 500: "0.05", 2500: "0.25", 3000: "0.3", 10000: "1"} {
 		assert.Equal(t, want, feePct(fee))
 	}
-	assert.Equal(t, "0.5", pyFloat(0.5))
-	assert.Equal(t, "100.0", pyFloat(100))
-	assert.Equal(t, "33.3", pyFloat(33.3))
+	assert.Equal(t, "0.5", decimalPercent(0.5))
+	assert.Equal(t, "100.0", decimalPercent(100))
+	assert.Equal(t, "33.3", decimalPercent(33.3))
 }
 
 func TestResolveToken(t *testing.T) {
@@ -181,7 +181,7 @@ func TestStakedList(t *testing.T) {
 	w := common.HexToAddress("0x00000000000000000000000000000000000000Ab")
 	key := "x/staked_token_ids:0x00000000000000000000000000000000000000ab"
 
-	// The Python layouts load as is.
+	// Existing wallet position records must remain readable.
 	st[key] = []byte(`{"token_ids": [3, 5], "gauges": {"3": "0x00000000000000000000000000000000000000C3"}}`)
 	l, err := p.loadStaked(ctx, st, w)
 	require.NoError(t, err)

@@ -19,9 +19,8 @@ const MinInterval = 5 * time.Minute
 // day-of-week); descriptors such as @hourly are not accepted.
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
-// cronFields is the grammar the Python service accepted (the cron-validator
-// package, UNIX flavor): per field a wildcard, a value, a range, a list of
-// values, or a step over a wildcard or a value.
+// cronFields allows a wildcard, a value, a range, a list of values or a step
+// over a wildcard or value in each field.
 var cronFields = [5]*regexp.Regexp{
 	field(`[0-5]?\d`, `[0-5]?[1-9]|[1-5]0`),
 	field(`[01]?\d|2[0-3]`, `[01]?[1-9]|2[0-3]|10`),
@@ -47,12 +46,8 @@ func errCronFormat(expr string) error {
 var errInterval = xerr.New(http.StatusBadRequest, "InvalidAutonomousInterval",
 	fmt.Sprintf("The shortest execution interval is %d minutes", int(MinInterval/time.Minute)))
 
-// ParseCron validates a task schedule as the API accepts it and returns it
-// (UTC). Errors are xerr values with the Python service's keys.
-//
-// On top of the Python rules it rejects schedules that never fire and any
-// schedule whose actual gap between runs is below MinInterval (Python's
-// heuristics let e.g. "*/1 0-23 * * *" through).
+// ParseCron validates a UTC task schedule. It rejects schedules that never
+// fire or whose shortest gap between runs falls below MinInterval.
 func ParseCron(expr string) (*cron.SpecSchedule, error) {
 	if expr == "" {
 		return nil, xerr.New(http.StatusBadRequest, "InvalidAutonomousConfig", "cron must have a value")
@@ -68,9 +63,8 @@ func ParseCron(expr string) (*cron.SpecSchedule, error) {
 		}
 	}
 
-	// Python also refused any minute list or range under a wildcard hour,
-	// whatever the gap ("0,30 * * * *"); minGap below covers its other
-	// rules.
+	// The API rejects minute lists and ranges with a wildcard hour even when
+	// the gap would otherwise qualify.
 	if strings.ContainsAny(parts[0], ",-") && parts[1] == "*" {
 		return nil, errInterval
 	}

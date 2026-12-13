@@ -162,9 +162,8 @@ var fetchNftPortfolio = tool.New(tool.Spec{
 	return tool.JSON(out)
 })
 
-// parseMetadata reads NFT metadata, which Moralis returns as a JSON string
-// (EVM) or object (Solana). Unusable metadata yields nil, like the Python
-// tool.
+// parseMetadata accepts a JSON string from EVM or an object from Solana.
+// Unusable metadata yields nil.
 func parseMetadata(raw json.RawMessage) *nftMetadata {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) > 0 && raw[0] == '"' {

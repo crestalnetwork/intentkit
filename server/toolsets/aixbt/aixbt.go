@@ -76,7 +76,7 @@ var projects = tool.New(tool.Spec{
 	if err != nil {
 		return tool.Result{}, fmt.Errorf("error getting projects: %w", err)
 	}
-	// The response is passed through as compact JSON, like the Python tool.
+	// Preserve all response fields in compact JSON.
 	var buf bytes.Buffer
 	buf.Grow(len(body))
 	if err := json.Compact(&buf, body); err != nil {

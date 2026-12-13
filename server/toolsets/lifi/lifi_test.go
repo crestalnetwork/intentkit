@@ -50,7 +50,7 @@ const sampleQuote = `{
   "transactionRequest": {"to": "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", "data": "0xdeadbeef", "value": "0x0", "gasLimit": "0x30d40", "chainId": 8453}
 }`
 
-// sampleRendered is what the Python formatter renders for sampleQuote.
+// sampleRendered is the expected display text for sampleQuote.
 const sampleRendered = "### Token Transfer Quote\n\n**From:** 1,500.00 USDC on Base\n**To:** 1,498.50 USDC on Arbitrum One\n" +
 	"**Minimum Received:** 1.4536 USDC\n**Bridge/Exchange:** stargate\n\n**Value:** $1500.00 → $1498.50\n\n" +
 	"**Estimated Time:** 2 minutes 5 seconds\n\n**Fees:**\n- LP Fee: 1.5000 USDC (0.100%) ($1.50)\n" +
@@ -179,7 +179,8 @@ func TestBaseUnits(t *testing.T) {
 }
 
 func TestFormatHelpers(t *testing.T) {
-	// Expected values are what the Python helpers return.
+	// Cover separators and precision for large, small and fractional
+	// amounts.
 	for _, c := range []struct {
 		amount string
 		dec    int32

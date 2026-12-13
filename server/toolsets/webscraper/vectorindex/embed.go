@@ -13,8 +13,8 @@ import (
 	"github.com/crestalnetwork/intentkit/server/tool"
 )
 
-// EmbeddingModel embeds every chunk of the shared index. One index needs
-// one model, so both toolsets use the one the Python firecrawl tools used.
+// EmbeddingModel must be the same for every toolset that writes to or
+// searches the shared index.
 const EmbeddingModel = "text-embedding-3-small"
 
 // EmbeddingDims is the vector length of EmbeddingModel, used to size

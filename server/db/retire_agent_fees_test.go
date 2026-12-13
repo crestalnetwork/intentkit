@@ -12,7 +12,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/internal/testdb"
 )
 
-func TestMigrateAgentFeesFromPython(t *testing.T) {
+func TestMigrateAgentFeesFromSupportedRevisions(t *testing.T) {
 	for _, revision := range []string{"d4a8c1e6b2f9", "f4d9e82a71bc"} {
 		t.Run(revision, func(t *testing.T) {
 			gdb, _ := testdb.NewWithDSN(t, false)

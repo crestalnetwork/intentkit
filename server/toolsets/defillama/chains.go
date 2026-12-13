@@ -5,9 +5,8 @@ import (
 	"strings"
 )
 
-// validChains lists the chain identifiers DeFi Llama accepts with their
-// known aliases. Order matters: an alias shared by several chains resolves
-// to the first one, as in the Python implementation.
+// validChains lists DeFi Llama chain identifiers and aliases. A shared alias
+// resolves to the first matching chain.
 var validChains = []struct {
 	chain   string
 	aliases []string

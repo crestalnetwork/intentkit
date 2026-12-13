@@ -15,8 +15,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/tool"
 )
 
-// budgetKeyPrefix is shared with the Python service, so both count the
-// same hourly window while they run side by side.
+// budgetKeyPrefix identifies the shared hourly budget across replicas.
 const budgetKeyPrefix = "intentkit:budget:hourly"
 
 // Billing bills agent runs on the credit ledger. It implements
@@ -197,9 +196,9 @@ func (b *Billing) creditPerUSDC(ctx context.Context) decimal.Decimal {
 	return q4(b.ledger.settings.Payment(ctx).CreditPerUSDC)
 }
 
-// modelCost is the credit price of a model call. Each token class is
-// converted and rounded on its own, as in Python's calculate_cost; cached
-// tokens are part of the input and are capped at it.
+// modelCost computes the credit charge per token class, rounding each class
+// separately. Cached tokens are included in the input count and capped at
+// that count.
 func modelCost(m *llm.ModelInfo, creditPerUSDC decimal.Decimal, u engine.Usage) decimal.Decimal {
 	in := max(u.InputTokens, 0)
 	out := max(u.OutputTokens, 0)

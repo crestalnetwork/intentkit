@@ -83,10 +83,10 @@ func TestTemplateSettingsMigration(t *testing.T) {
 	gdb := testdb.New(t)
 	require.NoError(t, gdb.Exec(`INSERT INTO templates (id, name, model, system_prompt, tools, toolsets, search_internet)
 		VALUES ('tpl', 'Template', 'm', 'be helpful', '["x_tool"]', '["x"]', true)`).Error)
-	// "python": last written before the cutover, its own prompt masked by
-	// the template; "edited": saved on the Go server since.
+	// The older agent inherited its prompt from the template. The edited
+	// agent was explicitly saved after the runtime tables were created.
 	require.NoError(t, gdb.Exec(`INSERT INTO agents (id, template_id, name, model, system_prompt, toolsets, updated_at)
-		VALUES ('python', 'tpl', 'Mine', 'old', 'masked edit', 'null', now() - interval '2 days'),
+		VALUES ('inherited', 'tpl', 'Mine', 'old', 'masked edit', 'null', now() - interval '2 days'),
 		       ('edited', 'tpl', NULL, 'm', 'my prompt', '[]', now())`).Error)
 	require.NoError(t, gdb.Exec("UPDATE goose_db_version SET tstamp = now() - interval '1 day' WHERE version_id = 2").Error)
 	// Upgrade a deployment that has already recorded the fee retirement at 15.
@@ -97,11 +97,11 @@ func TestTemplateSettingsMigration(t *testing.T) {
 		Name, Model, SystemPrompt, Toolsets string
 		SearchInternet                      bool
 	}
-	var python, edited row
+	var inherited, edited row
 	q := `SELECT name, model, system_prompt, toolsets::text AS toolsets, search_internet FROM agents WHERE id = ?`
-	require.NoError(t, gdb.Raw(q, "python").Scan(&python).Error)
+	require.NoError(t, gdb.Raw(q, "inherited").Scan(&inherited).Error)
 	require.NoError(t, gdb.Raw(q, "edited").Scan(&edited).Error)
-	assert.Equal(t, row{"Mine", "m", "be helpful", `["x"]`, true}, python, "what Python served; the agent's own name stays")
+	assert.Equal(t, row{"Mine", "m", "be helpful", `["x"]`, true}, inherited, "the agent keeps its own name and inherits the template settings")
 	assert.Equal(t, row{"Template", "m", "my prompt", `[]`, true}, edited, "values set since the cutover win")
 }
 

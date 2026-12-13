@@ -52,8 +52,8 @@ const solanaChain = "solana"
 // maxChains caps the chains one call may query.
 const maxChains = 20
 
-// chainName returns the Moralis chain of id. Ids outside the table are sent
-// as hex, which Moralis also accepts (the Python tool silently used eth).
+// chainName returns the Moralis name for a known chain and a hexadecimal
+// chain ID otherwise.
 func chainName(id int64) string {
 	for _, c := range evmChains {
 		if c.id == id {
@@ -130,10 +130,10 @@ type sourced[T any] struct {
 	err   error
 }
 
-// fanOut calls fetch for every chain, at most maxInFlight at a time, and
-// returns the results in order. Failed chains are skipped by callers, like
-// the Python tools did; only when every chain failed is the first error
-// returned, so a bad key or address is not reported as an empty result.
+// fanOut fetches each chain with at most maxInFlight concurrent calls and
+// preserves input order. Callers skip failed chains. If all requests fail,
+// return the first error so callers can distinguish failure from an empty
+// result.
 func fanOut[T any](chains []string, fetch func(chain string) (T, error)) ([]sourced[T], error) {
 	out := make([]sourced[T], len(chains))
 	var wg sync.WaitGroup
@@ -243,9 +243,7 @@ var fetchWalletPortfolio = tool.New(tool.Spec{
 	if len(ids) > maxChains {
 		return tool.Result{}, fmt.Errorf("at most %d chains can be queried at once", maxChains)
 	}
-	// The total is the sum of the queried chains. The Python tool also
-	// called /wallets/{address}/net-worth, but only applied a "result"
-	// field that response never has, so that call is dropped.
+	// Sum only the chains requested by the caller.
 	chains := sources(in.Address, ids, moralisapi.Or(in.IncludeSolana, true))
 	results, err := fanOut(chains, func(chain string) (chainHoldings, error) {
 		if chain == solanaChain {

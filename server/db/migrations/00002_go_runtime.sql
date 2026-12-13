@@ -4,11 +4,9 @@
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS toolsets JSONB;
 ALTER TABLE templates ADD COLUMN IF NOT EXISTS toolsets JSONB;
 
--- Model context of a conversation thread, replacing the LangGraph
--- checkpoints. Append-only: each row is one fantasy.Message (JSON). A
--- compaction inserts a summary row and deletes the rows it replaces, so a
--- thread is loaded with one indexed range scan and a step appends instead of
--- rewriting the whole history.
+-- Each thread row holds one fantasy.Message as JSON. Load a thread with an
+-- indexed range scan and append each step. Compaction replaces earlier rows
+-- with a summary.
 CREATE TABLE IF NOT EXISTS thread_messages (
     id BIGSERIAL PRIMARY KEY,
     agent_id VARCHAR NOT NULL,

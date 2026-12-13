@@ -30,8 +30,8 @@ func Available(env *tool.Env) bool {
 	return env.Config.Tools.Moralis != ""
 }
 
-// apiError is a non-2xx Moralis response, rendered like the Python tools
-// did. It unwraps to *tool.HTTPError for status checks.
+// apiError describes a non-2xx Moralis response and unwraps to
+// *tool.HTTPError for status checks.
 type apiError struct {
 	*tool.HTTPError
 }
@@ -107,8 +107,8 @@ func wrap(err error) error {
 	return err
 }
 
-// Query builds Moralis query strings the way the Python tools did:
-// booleans render as "true"/"false" and lists repeat the key.
+// Query encodes booleans as lowercase strings and repeats the key for each
+// item in a list.
 type Query url.Values
 
 // Set sets key to v (string, int, int64, float64, bool or []string).

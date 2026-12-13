@@ -2,10 +2,9 @@
 // cost estimates (agent_quotas) and credits spent on each agent. Each refresh is one set-based
 // statement over all agents, run by the maintenance jobs.
 //
-// The cached JSON keeps the Python service's format (decimals as strings,
-// timestamps in UTC with milliseconds), so rows written by either service
-// read the same. Writes skip unchanged rows and leave agents.updated_at
-// alone: it marks agent edits (executor cache, roster order).
+// Cached JSON uses decimal strings and UTC timestamps with millisecond
+// precision. Unchanged rows are skipped. Only agent edits should change
+// agents.updated_at, which controls cache invalidation and roster order.
 package analytics
 
 import (
@@ -27,24 +26,21 @@ const (
 	usageWindow = 24 * time.Hour
 )
 
-// halfEven4 rounds a numeric SQL expression to 4 places with ties to even,
-// as Python's Decimal.quantize does in its default context (PostgreSQL's
-// round() takes ties away from zero).
+// halfEven4 rounds a numeric SQL expression to four places with ties to
+// even. PostgreSQL round() rounds ties away from zero.
 func halfEven4(x string) string {
 	return fmt.Sprintf(`(CASE WHEN abs(%[1]s * 10000 %% 1) = 0.5 AND trunc(%[1]s * 10000) %% 2 = 0
 		THEN trunc(%[1]s, 4) ELSE round(%[1]s, 4) END)`, x)
 }
 
-// actionCostsSQL computes the estimates of every agent with enough actions
-// in the window, upserts them and zeroes the estimates of all other agents.
+// actionCostsSQL recomputes estimates for agents with enough recent activity
+// and zeroes the rest.
 //
-// An action is one agent run (start_message_id): the sum of its message
-// and tool call charges. Quintiles come from NTILE(5) over the action
-// costs; low is the mean of the cheapest fifth, medium of the middle three
-// fifths, high of the dearest fifth. Only actions by users other than the
-// owner count toward the threshold (any user's when the agent has no
-// owner, as SQLAlchemy renders Python's user_id != None as IS NOT NULL);
-// the estimates use all actions.
+// An action combines message and tool charges for one start_message_id. Only
+// identified users other than the owner count toward the threshold. When the
+// agent has no owner, every identified user counts. Estimates use all
+// actions. NTILE(5) groups costs into quintiles. The low and high means use
+// the outer quintiles and the medium mean uses the middle three.
 var actionCostsSQL = `WITH actions AS (
 	SELECT e.agent_id, sum(e.total_amount) AS cost,
 		bool_or(e.user_id IS NOT NULL AND e.user_id IS DISTINCT FROM a.owner) AS by_other
@@ -121,8 +117,8 @@ func UpdateActionCosts(ctx context.Context, db *gorm.DB) (int, error) {
 	return n, nil
 }
 
-// nonZero renders a summed numeric as Python's `total or Decimal("0")`:
-// "0" for NULL or zero, the sum's text otherwise.
+// nonZero renders NULL and zero as "0" and preserves the text of other
+// totals.
 func nonZero(x string) string {
 	return `coalesce(nullif(` + x + `, 0)::text, '0')`
 }

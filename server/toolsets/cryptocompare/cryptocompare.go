@@ -46,8 +46,7 @@ const (
 	maxBodyBytes = 500
 )
 
-// limited builds a tool whose calls first draw on an hourly per-agent
-// quota, as the Python tools did.
+// limited applies an hourly quota per agent before calling the tool.
 func limited[In any](spec tool.Spec, quota int, fn func(context.Context, In) (tool.Result, error)) *tool.Tool {
 	return tool.New(spec, func(ctx context.Context, in In) (tool.Result, error) {
 		key := spec.Name + ":agent:" + tool.ScopeFrom(ctx).Agent.ID

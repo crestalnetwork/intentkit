@@ -10,10 +10,8 @@ import (
 	"github.com/crestalnetwork/intentkit/server/models"
 )
 
-// Content lists (all activities, an agent's posts, ...) return the newest
-// rows up to ?limit. The Python service ignored the limit the frontends
-// send and returned every row; the cap keeps these lists bounded. Like the
-// Python API, a bad limit is not an error: it falls back to the default.
+// Content lists return the newest rows first. Invalid limits fall back to
+// the default so clients always receive a bounded page.
 const (
 	defaultContentLimit = 100
 	maxContentLimit     = 500

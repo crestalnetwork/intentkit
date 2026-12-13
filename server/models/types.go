@@ -1,8 +1,8 @@
 // Package models defines the persisted entities and their queries.
 //
-// Structs map the tables one-to-one (GORM, no foreign keys by design). JSON
-// tags define the API shape: optional columns are pointers so they render
-// as null, matching the Python service.
+// Each GORM struct maps to one table. Relationships are managed without
+// foreign key constraints. Pointer fields preserve null values in JSON
+// responses.
 package models
 
 import (

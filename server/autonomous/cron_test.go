@@ -36,7 +36,7 @@ func TestParseCronRejectsFormat(t *testing.T) {
 	for _, expr := range []string{
 		"* * * *",
 		"0 9 * * * *",
-		"0  9 * * *",      // single spaces only, as in Python
+		"0  9 * * *",      // single spaces only
 		"@hourly",         // no descriptors
 		"0 9 * * 7",       // weekday 0-6
 		"0-30/5 9 * * *",  // no stepped ranges
@@ -60,13 +60,13 @@ func TestParseCronRejectsShortIntervals(t *testing.T) {
 	for _, expr := range []string{
 		"* * * * *",
 		"*/4 * * * *",
-		"0,30 * * * *",    // Python: any list with a wildcard hour
-		"0-10 * * * *",    // Python: any range with a wildcard hour
-		"*/1 0-23 * * *",  // slipped through Python's heuristics
+		"0,30 * * * *",    // minute list with a wildcard hour
+		"0-10 * * * *",    // minute range with a wildcard hour
+		"*/1 0-23 * * *",  // every minute across an explicit hour range
 		"0-4 1 * * *",     // ditto: five runs a minute apart
 		"0,2 9 * * *",     // two minutes apart
 		"0,59 0,23 * * *", // 23:59 then 00:00 the next day
-		"*/3 9 * * *",     // Python only checked steps with a wildcard hour
+		"*/3 9 * * *",     // short interval within one hour
 	} {
 		t.Run(expr, func(t *testing.T) {
 			_, err := ParseCron(expr)

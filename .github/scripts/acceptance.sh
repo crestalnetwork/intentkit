@@ -84,6 +84,17 @@ done
 started=true
 compose up -d --wait --wait-timeout 180 --quiet-pull "${services[@]}"
 [[ "$(compose exec -T api printenv RELEASE)" == "$RELEASE_TAG" ]]
+# Check the running service after Compose has applied its overrides.
+compose exec -T api sh -ec '
+  test "$(readlink /proc/1/exe)" = /intentkit
+  for name in python python3 pip pip3; do
+    if command -v "$name" >/dev/null 2>&1; then
+      echo "Unexpected server runtime component: $name" >&2
+      exit 1
+    fi
+  done
+'
+echo "Go server entrypoint and runtime verified"
 if [[ -n "${FRONTEND_IMAGE:-}" ]]; then
   compose exec -T frontend grep -rqF "$RELEASE_TAG" .next/static/chunks
   for _ in {1..30}; do

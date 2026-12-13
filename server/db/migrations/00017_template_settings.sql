@@ -1,4 +1,4 @@
--- Materialize the template overlay that Python calculated when reading agents.
+-- Store the template settings that used to be resolved when reading agents.
 -- Goose recorded migration 2 when this database first acquired the Go runtime tables.
 -- Preserve explicit edits and empty lists on rows saved since that deployment.
 -- +goose Up
@@ -21,7 +21,7 @@ UPDATE agents a SET
 FROM templates t
 WHERE a.template_id = t.id AND a.updated_at >= (SELECT tstamp FROM goose_db_version WHERE version_id = 2 AND is_applied ORDER BY id DESC LIMIT 1);
 
--- Untouched since the cutover: exactly what the Python service served.
+-- For untouched agents, preserve the effective settings at cutover.
 UPDATE agents a SET
     name = COALESCE(a.name, t.name),
     picture = COALESCE(a.picture, t.picture),

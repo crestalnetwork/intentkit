@@ -51,8 +51,8 @@ func checkName(field string, v string) error {
 	return nil
 }
 
-// flexTime accepts RFC 3339 times and, like the Python API, naive ISO
-// times (taken as UTC).
+// flexTime accepts RFC 3339 and interprets ISO times without an offset as
+// UTC.
 type flexTime struct{ time.Time }
 
 func (t *flexTime) UnmarshalJSON(b []byte) error {
@@ -330,10 +330,9 @@ func (s *Server) transferOwnership(c *echo.Context) error {
 	return c.JSON(http.StatusOK, okBody)
 }
 
-// generateTeamAvatar renders an avatar (for a user or team profile) from a
-// description and charges the team. The idempotency key is the charge's
-// upstream id: a key that was already charged is refused with the ledger's
-// duplicate error, before rendering instead of (as in Python) after it.
+// generateTeamAvatar renders a user or team avatar and charges the team. The
+// idempotency key identifies the charge. Reject a duplicate key before
+// starting another render.
 func (s *Server) generateTeamAvatar(c *echo.Context) error {
 	var req generateAvatarRequest
 	if err := bind(c, &req); err != nil {

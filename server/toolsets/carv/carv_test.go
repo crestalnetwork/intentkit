@@ -143,5 +143,5 @@ func TestOnchainQueryKeepsUpstreamSuccess(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"success":false,"column_infos":[],"rows":[]}}`))
 	})
 	out := run(t, env, onchainQuery, map[string]any{"question": "q", "chain": "solana"})
-	assert.Equal(t, false, out["success"], "like Python's {success: True, **result}")
+	assert.Equal(t, false, out["success"], "an explicit false status takes precedence over the default")
 }

@@ -17,7 +17,7 @@ import (
 	"github.com/crestalnetwork/intentkit/server/toolsets/image/media"
 )
 
-// Generation defaults (the Python VeniceImageConfig).
+// Defaults for image generation.
 const (
 	defaultNegativePrompt = "(worst quality: 1.4), bad quality, nsfw"
 	defaultSize           = 1024
@@ -45,10 +45,9 @@ var stylePresets = []string{
 	"Long Exposure", "Neon Noir", "Silhouette", "Tilt-Shift",
 }
 
-// generationInput mirrors VeniceImageGenerationInput. The style_preset
-// description is the Python STYLE_PRESETS_DESCRIPTION spelled out, since
-// struct tags must be constants (a test keeps it in sync with stylePresets).
-// The Python schema's inpainting argument is omitted: it was never sent.
+// generationInput lists supported generation options. Struct tags must be
+// constants, so a test checks that the style_preset description stays in
+// sync with stylePresets.
 type generationInput struct {
 	Prompt         string  `json:"prompt" description:"The main text prompt describing what should be included in the generated image."`
 	Seed           *int64  `json:"seed,omitempty" description:"Random seed value to control image generation randomness. Use the same seed to reproduce identical results. If not set, a random seed will be used."`

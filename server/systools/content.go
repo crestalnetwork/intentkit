@@ -244,8 +244,7 @@ var getPost = tool.New(tool.Spec{
 	if err != nil {
 		return tool.Result{}, fmt.Errorf("failed to retrieve post: %w", err)
 	}
-	// Same rule as the web: the agent's own team's posts and public ones
-	// (Python returned any post by id).
+	// Allow the agent to read its team's posts and public posts.
 	if !p.AccessibleTo(s.AgentTeamID()) {
 		return tool.Text(fmt.Sprintf("Post with ID '%s' not found.", in.PostID)), nil
 	}

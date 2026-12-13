@@ -1,2 +1,4 @@
 github.com/imfing/hextra v0.13.0 h1:1zhCYy0tA9ZRErFBlU6NJEgR1HjK69bgd52EmpwnG00=
 github.com/imfing/hextra v0.13.0/go.mod h1:vi+yhpq8YPp/aghvJlNKVnJKcPJ/VyAEcfC1BSV9ARo=
+github.com/nextapps-de/flexsearch v0.0.0-20250327171637-5abd01a3c575 h1:QDRT94cwJibJdvtBLh1Py7iwfrv0wenWeseiR72KZUA=
+github.com/nextapps-de/flexsearch v0.0.0-20250327171637-5abd01a3c575/go.mod h1:5GdMfPAXzbA2gXBqTjC6l27kioSYzHlqDMh0+wyx7sU=

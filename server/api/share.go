@@ -24,12 +24,9 @@ type shareLinkResponse struct {
 	ExpiresAt  time.Time `json:"expires_at"`
 }
 
-// createShareLink creates a public share link for a post of an agent the
-// team can read, or for one of the caller's own chats.
-//
-// Chats are private to their user (the chat API checks the owner), so only
-// the chat's owner may share it. The Python service let any member share
-// any member's chat, exposing threads the sharer could not read.
+// createShareLink shares a post from an agent visible to the team or one of
+// the caller's own chats. Team membership alone does not grant access to
+// another user's chat.
 func (s *Server) createShareLink(c *echo.Context) error {
 	var req shareLinkRequest
 	if err := bind(c, &req); err != nil {

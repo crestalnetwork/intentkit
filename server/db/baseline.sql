@@ -1,7 +1,6 @@
--- Baseline schema: the state of the Python implementation at Alembic
--- head d4a8c1e6b2f9, minus the legacy memories table, the unused
--- credit_prices/credit_price_logs tables and the Alembic version table.
--- Generated with pg_dump --schema-only; applied only to empty databases.
+-- Schema for empty databases, generated with pg_dump --schema-only at
+-- revision d4a8c1e6b2f9. Excludes the old memories, credit_prices,
+-- credit_price_logs and migration version tables.
 
 CREATE TABLE agent_activities (
     id character varying NOT NULL,

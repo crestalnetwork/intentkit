@@ -124,9 +124,8 @@ func (c *cdpClient) signHash(ctx context.Context, from common.Address, h common.
 	return decodeSignature(out.Signature)
 }
 
-// unsignedCDPTx serializes the transaction CDP signs: type 2 with only
-// chain, recipient, value and data set (as the Python SDK's
-// TransactionRequestEIP1559).
+// unsignedCDPTx serializes a type 2 transaction for CDP with only the chain,
+// recipient, value and data set.
 func unsignedCDPTx(chainID int64, tx TxRequest) ([]byte, error) {
 	to := tx.To
 	return types.NewTx(&types.DynamicFeeTx{
@@ -166,9 +165,8 @@ func (w *cdpWallet) SignHash(ctx context.Context, h common.Hash) ([]byte, error)
 	return w.m.cdp.signHash(ctx, w.addr, h)
 }
 
-// SignMessage and SignTypedData hash locally and sign the hash, as the
-// Python SDK's local account does for typed data; for messages this gives
-// the same signature as CDP's message endpoint for any byte string.
+// SignMessage and SignTypedData compute the digest locally and ask CDP to
+// sign it. This also supports messages containing arbitrary bytes.
 
 func (w *cdpWallet) SignMessage(ctx context.Context, msg []byte) ([]byte, error) {
 	return signMessageHash(ctx, w, msg)

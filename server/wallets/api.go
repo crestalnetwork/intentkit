@@ -199,7 +199,7 @@ func validation(msg string) error {
 	return xerr.New(http.StatusUnprocessableEntity, "ValidationError", msg)
 }
 
-// validateName applies the Python request model's 1-50 character rule.
+// validateName requires a name between 1 and 50 characters.
 func validateName(name string) error {
 	if n := utf8.RuneCountInString(name); n < 1 || n > 50 {
 		return validation("name must be 1 to 50 characters")

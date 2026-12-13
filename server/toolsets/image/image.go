@@ -253,8 +253,8 @@ func download(ctx context.Context, client *http.Client, url string, limit int64)
 	if err != nil {
 		return inputImage{}, err
 	}
-	// Pages and other text are never images. Unrecognized binary types
-	// (HEIC, AVIF, ...) are labeled PNG, as the Python port did.
+	// Reject text responses such as error pages. Unknown binary image types
+	// use PNG as a fallback label.
 	if strings.HasPrefix(sniffed, "text/") {
 		return inputImage{}, media.NotImageError(url, sniffed)
 	}

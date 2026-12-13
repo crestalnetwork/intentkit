@@ -232,7 +232,7 @@ func TestGetQuoteFallback(t *testing.T) {
 	up, ctx := setup(t, map[string]http.HandlerFunc{"/api/qt/ulist.np/get": body(quoteFixture)})
 	in := map[string]any{"symbols": []string{"sh600519", "000001.SZ", "600519", "900901", "830799"}}
 	text := call(t, ctx, getQuote, in)
-	// Columns keep the Python order; rows follow the request.
+	// Columns have a fixed order and rows follow the request.
 	assert.True(t, strings.HasPrefix(text, `[{"代码":"600519","名称":"贵州茅台","最新价":1263.0,"涨跌幅":0.57,"涨跌额":7.21,`+
 		`"成交量":35111,"成交额":4453223189.0,"振幅":2.12,"最高":1282.0,"最低":1255.42,"今开":1255.42,"昨收":1255.79,`+
 		`"换手率":0.28,"市盈率-动态":17.73,"市净率":6.28,"总市值":1578853062063,"流通市值":1578853062063},`), text)

@@ -199,7 +199,7 @@ func (p *Protocol) RemoveLiquidity(ctx context.Context, w wallets.Wallet, st Sto
 	if !full {
 		liquidity = decimal.NewFromBigInt(pos.liquidity, 0).Mul(decimal.NewFromFloat(r.Percentage)).Shift(-2).Truncate(0).BigInt()
 		if liquidity.Sign() == 0 {
-			return "", fmt.Errorf("%s%% of position %d's liquidity rounds to zero", pyFloat(r.Percentage), r.TokenID)
+			return "", fmt.Errorf("%s%% of position %d's liquidity rounds to zero", decimalPercent(r.Percentage), r.TokenID)
 		}
 	}
 
@@ -239,7 +239,7 @@ func (p *Protocol) RemoveLiquidity(ctx context.Context, w wallets.Wallet, st Sto
 		"**Liquidity Removed**",
 		"Position ID: " + strconv.FormatInt(r.TokenID, 10),
 		fmt.Sprintf("Pool: %s/%s (%s)", sym0, sym1, p.Kind.label(pos.key)),
-		fmt.Sprintf("Removed: %s%% of liquidity", pyFloat(r.Percentage)),
+		fmt.Sprintf("Removed: %s%% of liquidity", decimalPercent(r.Percentage)),
 	}
 	if staked {
 		lines = append(lines, fmt.Sprintf("%s rewards harvested: %s", p.Farm.Reward(), wallets.FormatUnits(reward, 18)))

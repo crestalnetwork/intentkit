@@ -1,9 +1,7 @@
-// Package firecrawl scrapes and crawls websites through the Firecrawl API
-// and indexes the content for semantic querying.
-//
-// Indexed content lives in the per-agent index shared with the web_scraper
-// toolset (as in the Python implementation), embedded with OpenAI; without
-// an OpenAI key, scraping still works and indexing is reported as failed.
+// Package firecrawl scrapes and crawls websites through the Firecrawl API.
+// It shares a per-agent search index with web_scraper. Indexing requires an
+// OpenAI key for embeddings. Without a key, scraping can succeed while
+// indexing reports a failure.
 package firecrawl
 
 import (
@@ -108,7 +106,7 @@ func (s apiStatus) err(prefix string) error {
 // orTrue reads an optional flag that defaults to true.
 func orTrue(p *bool) bool { return p == nil || *p }
 
-// apiError maps an upstream failure to the Python tools' messages.
+// apiError maps upstream failures to tool error messages.
 func apiError(err error, httpPrefix, timeoutMsg, otherPrefix string) error {
 	var he *tool.HTTPError
 	switch {
@@ -549,8 +547,8 @@ var sourceLabels = map[string]string{
 	"firecrawl_crawl":  "[Firecrawl Crawl]",
 }
 
-// sanitize drops control characters (Postgres rejects NUL in JSON) and
-// collapses whitespace, as the Python tools did before indexing.
+// sanitize strips control characters and collapses whitespace before
+// indexing. PostgreSQL rejects NUL in JSON.
 func sanitize(text string) string {
 	var b strings.Builder
 	b.Grow(len(text))

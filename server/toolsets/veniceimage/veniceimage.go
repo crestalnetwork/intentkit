@@ -25,7 +25,7 @@ var baseURL = "https://api.venice.ai"
 
 const (
 	apiTimeout = 180 * time.Second
-	// fetchTimeout matches the guarded client's own cap (Python used 90s).
+	// fetchTimeout matches the guarded client's timeout.
 	fetchTimeout = 60 * time.Second
 	// maxResponseBytes caps a Venice response: generated images arrive as
 	// base64 JSON and upscales as raw bytes, both beyond tool.Do's cap.

@@ -105,8 +105,9 @@ func TestRegistered(t *testing.T) {
 	}, got)
 }
 
-// Golden vectors made with eth_account 0.14 (the Python tools' signer) for
-// the web3 docs test key vectorKey, and with the Python HMAC helper.
+// Signature vectors generated with eth_account 0.14 and the web3
+// documentation key vectorKey. The HMAC vectors use an independent reference
+// implementation.
 const (
 	vectorKey          = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
 	vecTokenID         = "62813604754427508641245639139740674925348067927945159093643391364730231238161"
@@ -147,7 +148,7 @@ func signedBy(t *testing.T, td apitypes.TypedData, sig string, signer common.Add
 	return crypto.PubkeyToAddress(*pub) == signer
 }
 
-func TestSignaturesMatchPython(t *testing.T) {
+func TestSignatureReferenceVectors(t *testing.T) {
 	key, err := crypto.HexToECDSA(vectorKey)
 	require.NoError(t, err)
 	addr := crypto.PubkeyToAddress(key.PublicKey)
@@ -535,8 +536,8 @@ func TestGetPositions(t *testing.T) {
 	assert.Contains(t, text, "not one of this team's wallets")
 }
 
-// TestCredentialsStored checks credentials persist, sealed, in agent tool
-// data under the Python service's key.
+// TestCredentialsStored checks that credentials remain sealed under the
+// existing agent tool data key.
 func TestCredentialsStored(t *testing.T) {
 	secrettest.Use(t, "k1")
 	db := testdb.New(t)

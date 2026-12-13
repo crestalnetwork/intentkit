@@ -57,6 +57,6 @@ func TestToolsetResolvesServerTools(t *testing.T) {
 }
 
 func TestLegacyToolNameMapsToToolset(t *testing.T) {
-	// Python agents stored the server name as their only MCP tool.
+	// Older agents may have only the MCP server name in their selection.
 	assert.Equal(t, []string{"mcp_coingecko"}, tool.FromToolNames([]string{"mcp_coingecko", "unknown"}))
 }

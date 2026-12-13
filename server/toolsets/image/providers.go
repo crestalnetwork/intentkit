@@ -104,7 +104,7 @@ var gemini = &backend{
 		}
 		parts := []map[string]any{{"text": prompt}}
 		for _, img := range images {
-			// Gemini does not take GIF; convert it as the Python SDK did.
+			// Convert GIFs to a supported Gemini input format.
 			if img.mime == "image/gif" {
 				if converted, err := media.ToPNG(img.data); err == nil {
 					img = inputImage{data: converted, mime: "image/png"}
@@ -142,9 +142,8 @@ var gemini = &backend{
 	},
 }
 
-// geminiEndpoint picks the Gemini backend as the Python genai client did:
-// Vertex with a project (ADC credentials), Vertex express mode (API key),
-// or the Gemini API.
+// geminiEndpoint selects Vertex with a project and application default
+// credentials, Vertex express mode with an API key, or the Gemini API.
 func geminiEndpoint(ctx context.Context, cfg *config.LLM, model string) (string, map[string]string, error) {
 	model = url.PathEscape(model)
 	switch {
