@@ -2,46 +2,10 @@ package systools
 
 import (
 	"context"
-	"fmt"
-	"strings"
-	"sync"
-	"time"
 
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/tool"
 )
-
-type currentTimeInput struct {
-	Timezone string `json:"timezone,omitempty" description:"Timezone name, e.g. 'UTC', 'US/Pacific', 'Asia/Tokyo'."`
-}
-
-var commonTimezones = []string{
-	"US/Eastern", "US/Central", "US/Pacific", "Europe/London", "Europe/Paris",
-	"Europe/Berlin", "Asia/Shanghai", "Asia/Tokyo", "Asia/Singapore", "Australia/Sydney",
-}
-
-var currentTime = tool.New(tool.Spec{
-	Name:        "current_time",
-	Title:       "Current Time",
-	Description: "Get the current time in a specified timezone, including the Unix timestamp (seconds since epoch).",
-	Parallel:    true,
-}, func(_ context.Context, in currentTimeInput) (tool.Result, error) {
-	now := time.Now().UTC()
-	name := in.Timezone
-	if name == "" || strings.EqualFold(name, "UTC") {
-		name = "UTC"
-	}
-	loc, err := loadLocation(name)
-	if err != nil {
-		quoted := make([]string, len(commonTimezones))
-		for i, tz := range commonTimezones {
-			quoted[i] = "'" + tz + "'"
-		}
-		return tool.Result{}, fmt.Errorf("unknown timezone '%s'.\nSome common timezone options: %s", in.Timezone, strings.Join(quoted, ", "))
-	}
-	return tool.Text(fmt.Sprintf("Current time: %s\nUnix timestamp: %d",
-		now.In(loc).Format("2006-01-02 15:04:05 MST"), now.Unix())), nil
-})
 
 type showCardInput struct {
 	Title       string `json:"title" description:"Card title"`
@@ -118,19 +82,3 @@ var uiAskUser = tool.New(tool.Spec{
 		StopTurn: true,
 	}, nil
 })
-
-// locations caches parsed zones: LoadLocation re-reads the zone database
-// on every call. Only valid names are cached, so the map stays bounded.
-var locations sync.Map
-
-func loadLocation(name string) (*time.Location, error) {
-	if l, ok := locations.Load(name); ok {
-		return l.(*time.Location), nil
-	}
-	l, err := time.LoadLocation(name)
-	if err != nil {
-		return nil, err
-	}
-	locations.Store(name, l)
-	return l, nil
-}

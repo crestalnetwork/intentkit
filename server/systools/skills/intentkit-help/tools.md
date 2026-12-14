@@ -55,9 +55,10 @@ Apps like Gmail, Google Calendar, Notion, GitHub, Linear, Jira, Google Docs/Shee
 
 ## System tools every agent has
 
-These are built in and need no configuration:
+Agents receive the time with each message, using the user's saved time zone or UTC by default. This requires no tool call.
 
-- **Current time** — the time in any timezone.
+These tools are built in and need no configuration.
+
 - **UI cards and choices** — show a rich card, or offer 2–3 clickable options. Used in live chats only (not in scheduled runs or when called by another agent). WeChat doesn't show them.
 - **To-do list** — plans and tracks steps for complex, multi-step requests in live chats.
 - **Memory** — records durable facts for later (see the `memory` section).

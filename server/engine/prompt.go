@@ -3,8 +3,11 @@ package engine
 import (
 	"context"
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/crestalnetwork/intentkit/server/models"
 	"github.com/crestalnetwork/intentkit/server/tool"
@@ -36,7 +39,7 @@ type PromptHook func(ctx context.Context, s *tool.Scope) (string, error)
 
 // buildSystemPrompt assembles the system prompt of a run. It is built once
 // per run, so it is byte-stable across steps for provider prompt caching.
-func (e *Engine) buildSystemPrompt(ctx context.Context, s *tool.Scope, agentData *models.AgentData) string {
+func (e *Engine) buildSystemPrompt(ctx context.Context, s *tool.Scope, agentData *models.AgentData, userInfo string) string {
 	a := s.Agent
 	var b strings.Builder
 
@@ -51,6 +54,9 @@ func (e *Engine) buildSystemPrompt(ctx context.Context, s *tool.Scope, agentData
 	if p := e.env.Config.SystemPrompt; p != "" {
 		b.WriteString(p + "\n\n")
 	}
+	b.WriteString("The final <current_time> tag on a user message gives its arrival time, including Unix seconds. " +
+		"Use the latest message's time as now and earlier times as history. Answer time questions directly. " +
+		"Do not copy the tag into replies or tool calls.\n\n")
 	e.runHooks(ctx, &b, SlotToolsGuide, s)
 
 	if a.Name != nil && *a.Name != "" {
@@ -97,9 +103,7 @@ func (e *Engine) buildSystemPrompt(ctx context.Context, s *tool.Scope, agentData
 			"state exactly what you need as your final reply so the caller can " +
 			"supply it.\n\n")
 	}
-	if s.Entrypoint != models.AuthorTrigger {
-		b.WriteString(e.userInfoSection(ctx, s.UserID))
-	}
+	b.WriteString(userInfo)
 
 	b.WriteString("## Internal Info\n\n")
 	b.WriteString("These are for your internal use. You can use them when querying or storing data, ")
@@ -216,8 +220,6 @@ func (e *Engine) autonomousPrompt(ctx context.Context, s *tool.Scope) string {
 	if info == "" {
 		return fmt.Sprintf("You are running an autonomous task. The task id is %s.", taskID)
 	}
-	// The run start time, frozen per run so the prompt prefix stays cacheable.
-	info += ". Current time is " + s.RunStartedAt.UTC().Format("2006-01-02 15:04:05 UTC")
 	info += ". In autonomous task, you cannot ask the user for clarification or input. " +
 		"You must make all decisions on your own. " +
 		"Conversation history is NOT retained between runs: every run starts " +
@@ -231,10 +233,29 @@ func (e *Engine) autonomousPrompt(ctx context.Context, s *tool.Scope) string {
 
 var evmAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 
-func (e *Engine) userInfoSection(ctx context.Context, userID string) string {
-	if userID == "" {
-		return ""
+// Cache only valid, canonical paths. LoadLocation otherwise reads the
+// zone database for every message. Never inherit a server's local zone.
+var userLocations sync.Map
+
+func userLocation(name string) *time.Location {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "Local" || path.Clean(name) != name {
+		return nil
 	}
+	if loc, ok := userLocations.Load(name); ok {
+		return loc.(*time.Location)
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	userLocations.Store(name, loc)
+	return loc
+}
+
+// Resolve both prompt sections from the same contact snapshot.
+func (e *Engine) userInfoSection(ctx context.Context, userID string) (string, *time.Location) {
+	loc := time.UTC
 	user, err := models.GetUserContact(ctx, e.env.DB, userID)
 	if err != nil {
 		e.log.Sugar().Warnw("load user for prompt", "user", userID, "error", err)
@@ -258,11 +279,16 @@ func (e *Engine) userInfoSection(ctx context.Context, userID string) string {
 		addField("User Email", user.Email, "")
 		addField("User X Username", user.XUsername, "")
 		addField("User Telegram Username", user.TelegramUsername, "")
-		addField("User Timezone", user.Timezone, "")
+		if user.Timezone != nil {
+			if zone := userLocation(*user.Timezone); zone != nil {
+				loc = zone
+				lines = append(lines, "User Timezone: "+zone.String())
+			}
+		}
 		addField("User Preferred Language", user.Language, " (reply in this language unless the user clearly switches)")
 	}
 	if len(lines) == 0 {
-		return ""
+		return "", loc
 	}
-	return "## User Info\n\n" + strings.Join(lines, "\n") + "\n\n"
+	return "## User Info\n\n" + strings.Join(lines, "\n") + "\n\n", loc
 }

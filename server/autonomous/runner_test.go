@@ -74,6 +74,10 @@ func TestScheduledRunEndToEnd(t *testing.T) {
 	prompt := systemPrompt(fm.Calls()[0])
 	assert.Contains(t, prompt, "You are running an autonomous task 'Digest' (ID: "+task.ID+"): post a digest")
 	assert.Contains(t, prompt, "This task runs on schedule: */5 * * * *")
+	assert.NotContains(t, prompt, "Current time is")
+	input := fm.Calls()[0].Prompt[1].Content[0].(fantasy.TextPart).Text
+	assert.Contains(t, input, "write the digest\n\n<current_time timezone=\"UTC\"")
+	assert.Contains(t, input, log[0].CreatedAt.UTC().Format(time.RFC3339)+"</current_time>")
 
 	// The same slot never runs twice: not on this instance, not on another.
 	runTick(s, slot)

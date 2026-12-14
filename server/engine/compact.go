@@ -36,6 +36,8 @@ Cover, when present:
 4. User preferences and personal details revealed in the conversation.
 5. Unresolved questions and agreed next steps.
 
+Use message timestamps to resolve relative dates when relevant. Preserve the resulting dates and time zones, omitting the timestamp tags themselves.
+
 Earlier summaries may appear among the messages; merge their content into one coherent summary instead of referring to them. Respond with the summary only — no preamble, no commentary.
 
 <messages>

@@ -1,5 +1,5 @@
 // Package systools implements the built-in tools every agent gets
-// (current time, UI cards, todos, sub-agent calls, skills, posts and
+// (UI cards, todos, sub-agent calls, skills, posts and
 // activities, web search, long-term memory) and the system prompt sections
 // that go with them.
 //
@@ -16,7 +16,7 @@ import (
 // Tools returns the built-in tools for a run.
 func Tools(s *tool.Scope) []*tool.Tool {
 	a := s.Agent
-	out := []*tool.Tool{currentTime, uiShowCard, uiAskUser, writeTodos, recordMemory, searchMemory}
+	out := []*tool.Tool{uiShowCard, uiAskUser, writeTodos, recordMemory, searchMemory}
 	if a.SubAgents.Valid && len(a.SubAgents.Data) > 0 {
 		out = append(out, callAgent)
 	}

@@ -270,16 +270,11 @@ func TestReadWebpageDirectJSON(t *testing.T) {
 	assert.Equal(t, `{"ok":true}`, text)
 }
 
-func TestCurrentTime(t *testing.T) {
-	env := tooltest.Env(t)
-	ctx, _ := scopeCtx(env, teamAgent("a1"), true)
-	text, isErr, err := tooltest.Call(ctx, currentTime, map[string]any{"timezone": "Asia/Shanghai"})
-	require.NoError(t, err)
-	assert.False(t, isErr)
-	assert.Contains(t, text, "CST")
-	_, isErr, err = tooltest.Call(ctx, currentTime, map[string]any{"timezone": "Mars/Base"})
-	require.NoError(t, err)
-	assert.True(t, isErr)
+func TestTimeNeedsNoTool(t *testing.T) {
+	_, s := scopeCtx(tooltest.Env(t), teamAgent("a1"), true)
+	for _, candidate := range Tools(s) {
+		assert.NotEqual(t, "current_time", candidate.Name)
+	}
 }
 
 func TestCallAgentRejectsForeignPrivateAgent(t *testing.T) {

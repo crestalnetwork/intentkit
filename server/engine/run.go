@@ -299,6 +299,8 @@ func (st *runState) run(ctx context.Context) {
 		files     []fantasy.FilePart
 		history   []models.StoredMessage
 		agentData *models.AgentData // only feeds the Telegram identity lines
+		userInfo  string
+		location  = time.UTC
 	)
 	var refused models.SystemMessageType
 	workers, gctx := errgroup.WithContext(ctx)
@@ -326,6 +328,12 @@ func (st *runState) run(ctx context.Context) {
 		}
 		return nil
 	})
+	if scope.Entrypoint != models.AuthorTrigger && scope.UserID != "" {
+		g.Go(func() error {
+			userInfo, location = e.userInfoSection(gctx, scope.UserID)
+			return nil
+		})
+	}
 	if agent.TelegramEntrypointEnabled != nil && *agent.TelegramEntrypointEnabled {
 		g.Go(func() (err error) {
 			if agentData, err = models.GetAgentData(gctx, e.env.DB, agent.ID); err != nil {
@@ -347,7 +355,7 @@ func (st *runState) run(ctx context.Context) {
 
 	// The input joins the thread before the model runs, so a failed run
 	// still leaves the user's message in context (no media bytes).
-	userMsg := fantasy.NewUserMessage(userText(in.Message, in.Attachments.Data))
+	userMsg := fantasy.NewUserMessage(userText(in.Message, in.Attachments.Data, scope.RunStartedAt.In(location)))
 	state, err := models.AppendThreadInput(ctx, e.env.DB, in.AgentID, in.ChatID, userMsg)
 	if err != nil {
 		st.log.Error("append input", zap.Error(err))
@@ -372,7 +380,7 @@ func (st *runState) run(ctx context.Context) {
 	var system string
 	var tools []*tool.Tool
 	prep := runTasks{new(errgroup.Group)}
-	prep.Go(func() error { system = e.buildSystemPrompt(ctx, scope, agentData); return nil })
+	prep.Go(func() error { system = e.buildSystemPrompt(ctx, scope, agentData, userInfo); return nil })
 	prep.Go(func() error { tools = st.bindTools(ctx); return nil })
 	if runErr = prep.Wait(); runErr != nil {
 		st.log.Error("build run prompt and tools", zap.Error(runErr))

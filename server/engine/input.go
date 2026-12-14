@@ -66,20 +66,21 @@ func mediaAttachments(atts []models.Attachment) []models.Attachment {
 	return out
 }
 
-// userText is the text the model reads for an input message: the message
-// plus the list of attachment URLs (so the agent can pass them on to
-// sub-agents and tools).
-func userText(msg string, atts []models.Attachment) string {
-	media := mediaAttachments(atts)
-	if len(media) == 0 {
-		return msg
-	}
+// userText adds attachment URLs and the message's arrival time only to
+// the model context. Store the timestamp once so history and retries
+// keep the original instant, even if the user changes time zones.
+func userText(msg string, atts []models.Attachment, at time.Time) string {
 	var b strings.Builder
+	b.Grow(len(msg) + 128)
 	b.WriteString(msg)
-	b.WriteString("\n\n[Attachments in this message - use these URLs when delegating to other agents]")
-	for _, a := range media {
-		fmt.Fprintf(&b, "\n- [%s] %s", a.Type, *a.URL)
+	if media := mediaAttachments(atts); len(media) > 0 {
+		b.WriteString("\n\n[Attachments in this message - use these URLs when delegating to other agents]")
+		for _, a := range media {
+			fmt.Fprintf(&b, "\n- [%s] %s", a.Type, *a.URL)
+		}
 	}
+	fmt.Fprintf(&b, "\n\n<current_time timezone=%q weekday=%q unix=\"%d\">%s</current_time>",
+		at.Location().String(), at.Weekday().String(), at.Unix(), at.Format(time.RFC3339))
 	return b.String()
 }
 

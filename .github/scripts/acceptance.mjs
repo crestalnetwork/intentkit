@@ -13,6 +13,22 @@ let writes = 0
 let summaries = 0
 let recalled = false
 
+// Check the model wire format separately from the public chat history.
+function checkMessageTime(input) {
+  assert.ok(!input.tools?.some(t => t.function?.name === 'current_time'))
+  const users = input.messages.filter(m => m.role === 'user')
+  assert.equal(users.length, 1)
+  const content = users[0].content
+  const text = typeof content === 'string' ? content : content.map(part => part.text).join('')
+  const stamp = text.match(/\n\n<current_time timezone="UTC" weekday="(\w+)" unix="(\d+)">([^<]+)<\/current_time>$/)
+  assert.ok(stamp, 'missing time on the user message')
+  assert.equal(text.split('<current_time ').length, 2)
+  const time = new Date(stamp[3])
+  assert.equal(time.getTime(), Number(stamp[2]) * 1000)
+  assert.equal(time.toLocaleString('en-US', { weekday: 'long', timeZone: 'UTC' }), stamp[1])
+  assert.ok(Math.abs(time.getTime() - Date.now()) < 60000, 'stale message timestamp')
+}
+
 // No external model or network. Split frames inside multi-byte characters.
 const fixture = createServer(async (req, res) => {
   assert.equal(req.url, '/v1/chat/completions')
@@ -34,6 +50,7 @@ const fixture = createServer(async (req, res) => {
       choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }))
     return
   }
+  checkMessageTime(input)
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
   function send(delta, reason = null) {
     const event = { ...common, object: 'chat.completion.chunk',
@@ -123,6 +140,7 @@ async function chat(agent, message) {
   const text = await res.text()
   assert.ok(text.includes(reply) && text.includes('[DONE]'), 'incomplete stream')
   const { data } = await json(path + '?limit=10')
+  assert.ok(data.some(item => item.message === message), 'original user message changed')
   assert.ok(data.some(item => item.message === reply), 'missing chat history')
   return data.flatMap(item => item.tool_calls || [])
 }
@@ -143,6 +161,7 @@ try {
   assert.equal(writes, 1)
   assert.equal(summaries, 1)
   assert.ok(recalled, 'the second chat did not receive its memory')
+  console.log('Message timestamps, original user text and removal of the time tool passed')
   console.log('Go API, streaming, tool, synthesis, new chat, lead and stored history passed')
 } finally {
   fixture.close()

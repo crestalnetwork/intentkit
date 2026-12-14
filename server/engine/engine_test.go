@@ -247,6 +247,8 @@ func TestRunWithToolCall(t *testing.T) {
 	require.Len(t, thread, 4)
 	assert.Equal(t, fantasy.MessageRoleUser, thread[0].Message.Role)
 	assert.Equal(t, fantasy.MessageRoleTool, thread[2].Message.Role)
+	assert.Equal(t, h.model.call(0).Prompt[1].Content, h.model.call(1).Prompt[1].Content, "tool steps share the input timestamp")
+	assert.Equal(t, h.model.call(0).Prompt[1].Content, thread[0].Message.Content)
 
 	// Second turn sees the history.
 	frames = h.send("chat1", "again", false)
@@ -255,6 +257,7 @@ func TestRunWithToolCall(t *testing.T) {
 	require.Len(t, call.Prompt, 6, "system + 4 history messages + new user message")
 	assert.Equal(t, fantasy.MessageRoleSystem, call.Prompt[0].Role)
 	assert.Contains(t, call.Prompt[0].Content[0].(fantasy.TextPart).Text, "Your name is Tester.")
+	assert.Equal(t, h.model.call(0).Prompt[0].Content, call.Prompt[0].Content, "time stays out of the system prompt")
 }
 
 func TestToolErrorIsReportedToModel(t *testing.T) {
@@ -441,8 +444,10 @@ func TestCompactionSummarizesOldRounds(t *testing.T) {
 	for _, m := range thread {
 		if m.IsSummary {
 			summaries++
+			assert.NotContains(t, m.Message.Content[0].(fantasy.TextPart).Text, "<current_time ")
 		}
 	}
+	assert.Contains(t, thread[len(thread)-2].Message.Content[0].(fantasy.TextPart).Text, "question d\n\n<current_time ")
 	assert.Positive(t, summaries, "older rounds were summarized")
 	assert.Less(t, len(thread), 8, "thread shrank below 4 full rounds")
 }

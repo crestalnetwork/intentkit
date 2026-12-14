@@ -401,6 +401,10 @@ func TestLeadDelegatesToBuiltInSubAgent(t *testing.T) {
 	assert.NotContains(t, leadTools, "lead_create_team_agent")
 	assert.Contains(t, subTools, "lead_create_team_agent")
 	assert.NotContains(t, subTools, "lead_call_agent")
+	assert.NotContains(t, leadTools, "current_time")
+	assert.NotContains(t, subTools, "current_time")
+	assert.Contains(t, leadCall.Prompt[1].Content[0].(fantasy.TextPart).Text, "I need a writer\n\n<current_time ")
+	assert.Contains(t, calls[1].Prompt[1].Content[0].(fantasy.TextPart).Text, "Create a writer agent\n\n<current_time ")
 	system := leadCall.Prompt[0].Content[0].(fantasy.TextPart).Text
 	assert.Contains(t, system, "Your agent id is team-t1.")
 	assert.Contains(t, system, "### Team agents\n\n(none yet)")

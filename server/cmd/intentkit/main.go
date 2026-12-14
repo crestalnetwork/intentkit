@@ -20,7 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	_ "time/tzdata" // the image has no zoneinfo; current_time needs it
+	_ "time/tzdata" // User time zones must work even in images without zoneinfo.
 
 	"charm.land/fantasy"
 	"github.com/hack-fan/x/xlog"
