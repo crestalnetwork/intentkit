@@ -28,6 +28,7 @@ import (
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/jupiter"
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/lifi"
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/mcpcoingecko"
+	_ "github.com/crestalnetwork/intentkit/server/toolsets/mcprecta"
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/moralis"
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/morpho"
 	_ "github.com/crestalnetwork/intentkit/server/toolsets/opensea"
